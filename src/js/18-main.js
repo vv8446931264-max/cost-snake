@@ -737,7 +737,7 @@
       // The red HUD pill is for traps; new techniques already show as a green ✓ in the HUD lesson readout.
       if (l && !l.good) CS.hud.banner('Cost trap: ' + l.title, 2500);
     });
-    on('ri:lock', () => CS.audio.play('riLock'));
+    on('ri:lock', () => CS.audio.play('latch'));
     on('ri:unlock', () => CS.audio.play('riUnlock'));
     on('ri:skipped', () => CS.toast.show('RI skipped: no runway.', { kind: 'info', glyph: '⬢' }));
 

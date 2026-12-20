@@ -33,14 +33,9 @@
   }
   function rgba(rgb, a) { return 'rgba(' + (rgb[0] | 0) + ',' + (rgb[1] | 0) + ',' + (rgb[2] | 0) + ',' + a + ')'; }
   const clamp = U.clamp;
-  // --ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1): x(u) solved by Newton steps, then y(u). Overshoots ~10%.
-  const bz = (u, a, b) => 3 * (1 - u) * (1 - u) * u * a + 3 * (1 - u) * u * u * b + u * u * u;
-  function spring(t) {
-    if (t >= 1) return 1;
-    let u = t;
-    for (let i = 0; i < 5; i++) u -= (bz(u, 0.34, 0.64) - t) / (3 * (1 - u) * (1 - u) * 0.34 + 1.8 * (1 - u) * u + 1.08 * u * u || 1);
-    return bz(u, 1.56, 1);
-  }
+  // --ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1), approximated by ease-out-back (the same ~10% overshoot).
+  const spring = t => t >= 1 ? 1 : 1 + 2.70158 * (t - 1) ** 3 + 1.70158 * (t - 1) ** 2;
+
 
   /* ---------------- particle pool (struct of arrays, no per-frame allocation) ---------------- */
   const pX = new Float32Array(MAX), pY = new Float32Array(MAX);

@@ -35,7 +35,7 @@
   let pressureGrad = null, pressureKey = -1;
   let animState = null;
   const itemAnim = new Map();
-  let bossIntroT0 = 0, bossIntroRef = null, curA = null;
+  let bossIntroT0 = 0, bossIntroRef = null, curA = null, lockT = 0;
 
   /* ---------------- tokens ---------------- */
   const T = {};
@@ -1041,7 +1041,17 @@
     blit(ctx, headBaseSprite(d > 0.5 ? 0 : glowIdx(state.forecast.value)), segX[0], segY[0]);
     if (d < 1) blit(ctx, headBodySprite(di, 0), segX[0], segY[0]);
     if (d > 0) { ctx.globalAlpha = d; blit(ctx, headBodySprite(di, 1), segX[0], segY[0]); ctx.globalAlpha = 1; }
-    if (sn.lock && sn.lock.active) drawPadlock(headCx, headCy);
+    // Reservation lock: the lane ahead lights for the cells still committed (at most riRunwayCells) and the padlock
+    // drops onto the head with --ease-spring over --dur-3 (reduced motion: a fade).
+    const L = sn.lock, v = DIRS[sn.dir];
+    if (L && L.active) {
+      const k = Math.min(1, (performance.now() - (lockT = lockT || performance.now())) / FXC.durMs.d3);
+      ctx.fillStyle = T.warn; ctx.globalAlpha = 0.16;
+      for (let i = Math.min(CONFIG.items.reserved_instance.riRunwayCells, Math.ceil(L.remainingMs / tickMs)); i > 0; i--) ctx.fillRect(segX[0] + v[0] * i * cell, segY[0] + v[1] * i * cell, cell, cell);
+      ctx.globalAlpha = RM ? k : 1;
+      drawPadlock(headCx, headCy - (RM ? 0 : (1 - CS.effects.spring(k)) * cell));
+      ctx.globalAlpha = 1;
+    } else lockT = 0;
   }
 
   /* ---------------- satellites and ability visuals ---------------- */
