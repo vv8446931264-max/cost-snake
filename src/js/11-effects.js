@@ -162,6 +162,7 @@
     if (dt > 250) dt = 250;
     const ds = dt / 1000;
 
+    clock += dt;
     if (hitLeft > 0) hitLeft = Math.max(0, hitLeft - dt);
 
     if (shakeLeft > 0) {
@@ -266,6 +267,9 @@
       ctx.fillRect(x + (d === 'v' ? sz / 2 - k : 0), y + (d === 'h' ? sz / 2 - k : 0), d === 'v' ? 2 * k : sz, d === 'h' ? 2 * k : sz);
     }
   }
+  // Danger ahead (on = 1, pulsing) or the fatal cell (on = 2, steady until reset): one --danger cell outline.
+  let thC = 0, thR = 0, thOn = 0, clock = 0;
+  function threat(c, r, on) { thC = c; thR = r; thOn = on; }
   const origin = { x: 0, y: 0, size: 0 };        // reused board origin: draw() runs every frame and must not allocate
   function drawFlashes(ctx) {
     let any = false;
@@ -303,6 +307,11 @@
       if (o.d) mark(ctx, o.col, o.row, x0, y0, sz, o.d, o.color);
       else ctx.strokeRect(x0 + o.col * sz + pad, y0 + o.row * sz + pad, sz - 2 * pad, sz - 2 * pad);
     }
+    if (thOn) {
+      ctx.globalAlpha = thOn > 1 || U.reducedMotion() ? 1 : 0.6 + 0.4 * Math.sin(clock / 64);
+      ctx.lineWidth = 2; ctx.strokeStyle = resolveColor('--danger');
+      mark(ctx, thC, thR, x0, y0, sz, 'o', ctx.strokeStyle);
+    }
     ctx.globalAlpha = 1;
     if (!skipFlashes) drawFlashes(ctx);
   }
@@ -330,6 +339,7 @@
     for (let i = 0; i < FLASH_MAX; i++) flashes[i].on = false;
     for (let i = 0; i < TEXT_MAX; i++) texts[i].on = false;
     for (let i = 0; i < OUT_MAX; i++) outs[i].on = false;
+    thOn = 0;
   }
 
   // burst() raises the live count immediately so the first draw() sees the new particles.
@@ -350,5 +360,6 @@
     reset,
     spring,
     fly,
+    threat,
   };
 })();

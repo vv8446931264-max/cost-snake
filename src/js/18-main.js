@@ -838,7 +838,7 @@
     for (let i = 0; i < sg.length - k; i++) if (sg[i].col === c && sg[i].row === r) return true;
     return false;
   }
-  let nearAt = -1e9;
+  let nearAt = -1e9, dangerAt = 0, tension = 0;
   // Waste eaten: each new WASTE segment bumps (an outline) and thuds as it pushes out of the tail, one per tick.
   const growQ = [];
   function emerge(segs) {
@@ -903,6 +903,17 @@
         if (now - lastCeilingWarn >= every) { lastCeilingWarn = now; CS.audio.play('ceilingWarn'); }
       }
     }
+    // Danger ahead: the first cell within 3 moves on the current heading that would kill the head pulses in --danger,
+    // a low pulse repeats until it clears, and (with recent near misses) it drives the music's tension layer.
+    let th = 0;
+    if (s.screen === 'PLAY' && s.snake.alive && !s.waiting && !s.banner) {
+      const h = s.snake.segments[0], d = DV[s.snake.dir];
+      for (let k = 1; k < 4 && !th; k++) if (blocked(s, h.col + d[0] * k, h.row + d[1] * k, k)) { th = k; CS.effects.threat(h.col + d[0] * k, h.row + d[1] * k, 1); }
+    }
+    if (!th && !s.death) CS.effects.threat(0, 0, 0);
+    if (th && now - dangerAt > 520) { dangerAt = now; CS.audio.play('danger'); }
+    const tn = s.screen !== 'PLAY' ? 0 : Math.max(th ? 1.3 - th * 0.3 : 0, now - nearAt < 1500 ? 0.6 : 0);
+    if (tn !== tension) CS.audio.setTension(tension = tn);
     CS.effects.update(dt);
     // ponytail: the Start screen has its own animated backdrop, so the board is not drawn behind it (saves the GPU).
     if (s.screen !== 'START') CS.renderBoard.drawFrame(s, Math.min(1, s.time.acc / tickMs(s)));
