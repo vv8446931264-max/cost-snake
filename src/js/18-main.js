@@ -680,12 +680,17 @@
       if (announce) CS.toast.show('Charges ate your savings', { kind: 'danger', glyph: '·' });
     });
     let freed = false;       // set when tail tiles were really removed, so the rising chime replaces the plain cleanup sound
+    // Tail cut: each freed WASTE segment lifts, tips and flies to the savings tape (60 ms stagger), where it prints
+    // one line; the cell it left keeps an outline for --dur-4. The lift music layer plays for 2 bars.
     on('snake:trim', ({ cells }) => {
-      for (const c of cells) {
-        CS.effects.burst(c.col, c.row, color('--text-3'), 4);
-        if (!CS.util.reducedMotion()) CS.effects.outline(c.col, c.row, color('--ok'));
-      }
-      freed = true; CS.audio.play('freed');
+      const px = CS.renderBoard.cellToPx(0, 0).size + 'px';
+      cells.forEach((c, i) => {
+        CS.effects.outline(c.col, c.row, color('--ok'));
+        const n = document.createElement('i');
+        n.className = 'fly-seg'; n.style.backgroundColor = CS.util.svc(c.service).color; n.style.width = n.style.height = px;
+        CS.effects.fly(c.col, c.row, n, CS.hud.el('savings'), i * 60, 25, () => CS.hud.tape('WASTE deleted \u00b7 ' + C.services[c.service].label));
+      });
+      freed = true; CS.audio.play('tailCut'); CS.audio.lift();
     });
     on('anomaly', () => CS.hud.banner('Cost anomaly detected', C.items.gpu_cluster.anomalyBannerMs));
 

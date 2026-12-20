@@ -146,7 +146,7 @@
   }
 
   /* ---------------- outlines on freed tiles (visual only: never touches the collision grid) ---------------- */
-  const OUT_MAX = 8, OUT_MS = 600;
+  const OUT_MAX = 8, OUT_MS = FXC.durMs.d4;
   const outs = [];
   for (let i = 0; i < OUT_MAX; i++) outs.push({ on: false, col: 0, row: 0, color: '', age: 0 });
   function outline(col, row, color) {
@@ -304,7 +304,7 @@
     const x0 = r.left + o.x + o.size / 2 - w, y0 = r.top + o.y, x1 = t.left + t.width / 2 - w, y1 = t.top;
     const T = (x, y, a, s, op) => ({ transform: 'translate(' + x + 'px,' + y + 'px) rotate(' + a + 'deg) scale(' + s + ')', opacity: op });
     const kf = rm ? [T(x1, y1, 0, 1, 0), T(x1, y1, 0, 1, 1), T(x1, y1, 0, 1, 0)]
-      : [T(x0, y0, 0, 1, 1), T(x0, y0 - 0.3 * o.size, tip, 1, 1), T((x0 + x1) / 2, Math.min(y0, y1) - 40, tip * 2, 0.8, 1), T(x1, y1, tip * 3, 0.6, 0.5)];
+      : [T(x0, y0, 0, 1, 1), T(x0, y0 - 0.3 * o.size, tip, 1, 1), T(x0 + (x1 - x0) * 0.25, y0 + (y1 - y0) * 0.6, tip * 2, 0.8, 1), T(x1, y1, tip * 3, 0.6, 0.5)];
     node.animate(kf, { duration: rm ? FXC.durMs.d2 : FXC.durMs.d4, delay, easing: 'ease-in-out', fill: 'backwards' })
       .onfinish = () => { node.remove(); if (done) done(); };
   }

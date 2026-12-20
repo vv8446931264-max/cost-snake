@@ -355,5 +355,16 @@
     const e = R && (R.fMeter.offsetParent ? R.fMeter : R.fPct);
     if (e && e.animate) e.animate([{ boxShadow: '0 0 0 3px ' + CS.util.cssVar('--danger') }, { boxShadow: '0 0 0 0 transparent' }], CS.CONFIG.fx.durMs.d4);
   }
-  CS.hud = { init, update, banner, hold, pulse, el: k => R && R[k] };
+  // Tail cut: each freed segment that lands prints one line on a paper tape under the savings counter.
+  function tape(text) {
+    if (!R) return;
+    if (!R.tape) { R.tape = h('div', 'tape'); R.tape.setAttribute('aria-hidden', 'true'); R.savings.parentNode.append(R.tape); }
+    if (!R.tape.classList.contains('on')) R.tape.replaceChildren();
+    R.tape.append(h('div', '', text));
+    if (R.tape.children.length > 3) R.tape.firstChild.remove();
+    R.tape.classList.add('on');
+    clearTimeout(timers.tape);
+    timers.tape = setTimeout(() => R.tape.classList.remove('on'), 1600);
+  }
+  CS.hud = { init, update, banner, hold, pulse, tape, el: k => R && R[k] };
 })();

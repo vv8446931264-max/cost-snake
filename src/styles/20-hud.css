@@ -150,3 +150,10 @@
 }
 .fly { position: fixed; left: 0; top: 0; z-index: var(--z-overlay); pointer-events: none; }
 .fly-amt { font: 700 var(--fs-16)/1 var(--font-mono); color: var(--ok); text-shadow: 1px 1px 0 var(--bg-0); white-space: nowrap; }
+.g-savings { position: relative; }
+.tape { position: absolute; left: 0; top: 100%; z-index: var(--z-toasts); min-width: 200px; padding: 4px 8px; background: var(--paper); color: var(--ink); font: var(--fs-12)/var(--lh-body) var(--font-mono); box-shadow: var(--elev-2); opacity: 0; transition: opacity var(--dur-2); pointer-events: none; white-space: nowrap; }
+.tape.on { opacity: 1; }
+.tape div { animation: feed var(--dur-2) var(--ease-out-quint); }
+.rm .tape div { animation: none; }
+@keyframes feed { from { transform: translateY(-100%); opacity: 0; } }
+.fly-seg { border-radius: 3px; box-shadow: var(--elev-1); background-image: repeating-linear-gradient(45deg, transparent 0 3px, rgba(0, 0, 0, 0.35) 3px 5px); }
