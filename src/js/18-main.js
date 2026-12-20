@@ -709,7 +709,7 @@
     });
     on('near:miss', ({ item }) => {
       CS.effects.text(item.col, item.row, DODGE[dodgeN++ % DODGE.length] + ' +$100', color('--warn'));
-      CS.audio.play('uiToggle');
+      CS.audio.play('nearMiss');
     });
     // Achievements: checked after anything that can unlock one.
     function checkAchievements() {
@@ -830,6 +830,15 @@
 
   // One cue, in the hatched strip above the ceiling (outside the snake's lane), until the first direction.
   let cueOn = false;
+  const DV = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+  // Would the head die entering (c, r) k moves from now? Presentation only: reads the state, never writes it.
+  function blocked(s, c, r, k) {
+    const sg = s.snake.segments, b = s.boss;
+    if (c < 0 || r < 0 || c >= CS.grid.cols || r >= CS.grid.rows || r <= s.ceiling.row || b && !b.defeated && b.phase === 'active' && CS.entities.inBoss(b, c, r)) return true;
+    for (let i = 0; i < sg.length - k; i++) if (sg[i].col === c && sg[i].row === r) return true;
+    return false;
+  }
+  let nearAt = -1e9;
   // Waste eaten: each new WASTE segment bumps (an outline) and thuds as it pushes out of the tail, one per tick.
   const growQ = [];
   function emerge(segs) {
@@ -874,7 +883,13 @@
         if (s.tutorial) tutorial(s, sdt);
         let n = 0;
         while (s.time.acc >= tickMs(s) && n++ < 4 && s.screen === 'PLAY' && s.snake.alive) {
+          const pd = s.snake.dir, pc = s.snake.segments[0].col, pr = s.snake.segments[0].row;
           CS.rules.tick(s);
+          // Near miss: the head turned away from a cell that would have killed it. A thin --head streak marks that cell.
+          if (s.snake.alive && s.snake.dir !== pd && blocked(s, pc + DV[pd][0], pr + DV[pd][1], 1)) {
+            CS.effects.outline(pc + DV[pd][0], pr + DV[pd][1], color('--head'), DV[pd][0] ? 'h' : 'v');
+            CS.audio.play('nearMiss'); nearAt = now;
+          }
           s.time.acc -= tickMs(s);
         }
         if (s.time.acc > tickMs(s)) s.time.acc = tickMs(s);

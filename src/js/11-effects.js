@@ -148,10 +148,11 @@
   /* ---------------- outlines on freed tiles (visual only: never touches the collision grid) ---------------- */
   const OUT_MAX = 8, OUT_MS = FXC.durMs.d4;
   const outs = [];
-  for (let i = 0; i < OUT_MAX; i++) outs.push({ on: false, col: 0, row: 0, color: '', age: 0 });
-  function outline(col, row, color) {
+  for (let i = 0; i < OUT_MAX; i++) outs.push({ on: false, col: 0, row: 0, color: '', age: 0, d: 0 });
+  // d (optional): 'h' or 'v' draws a thin streak through the cell instead (near miss)
+  function outline(col, row, color, d) {
     const o = outs.find(x => !x.on) || outs[0];
-    o.on = true; o.age = 0; o.col = Number(col); o.row = Number(row); o.color = resolveColor(color);
+    o.on = true; o.age = 0; o.col = Number(col); o.row = Number(row); o.color = resolveColor(color); o.d = d;
   }
 
   /* ---------------- update ---------------- */
@@ -253,6 +254,18 @@
     ctx.fillStyle = v.right; ctx.fillRect(x + w - d, y, d, h);
   }
 
+  // A cell mark: a streak ('h' / 'v', dark-edged so it reads on any piece) or an outline ('o'). A cell beyond the
+  // board edge (a wall) becomes a bar along that edge instead.
+  function mark(ctx, col, row, x0, y0, sz, d, color) {
+    const C = CS.grid.cols, R = CS.grid.rows, c = clamp(col, 0, C - 1), r = clamp(row, 0, R - 1), x = x0 + c * sz, y = y0 + r * sz;
+    ctx.fillStyle = color;
+    if (c !== col || r !== row) return ctx.fillRect(col >= C ? x + sz - 4 : x, row >= R ? y + sz - 4 : y, c !== col ? 4 : sz, r !== row ? 4 : sz);
+    if (d === 'o') return ctx.strokeRect(x + 1, y + 1, sz - 2, sz - 2);
+    for (let k = 2; k > 0; k--) {
+      if (k > 1) ctx.fillStyle = U.cssVar('--bg-0'); else ctx.fillStyle = color;
+      ctx.fillRect(x + (d === 'v' ? sz / 2 - k : 0), y + (d === 'h' ? sz / 2 - k : 0), d === 'v' ? 2 * k : sz, d === 'h' ? 2 * k : sz);
+    }
+  }
   const origin = { x: 0, y: 0, size: 0 };        // reused board origin: draw() runs every frame and must not allocate
   function drawFlashes(ctx) {
     let any = false;
@@ -287,7 +300,8 @@
       if (!o.on) continue;
       const p = clamp(o.age / OUT_MS, 0, 1), pad = 1.5 - 3 * p;     // the outline eases outward as it fades
       ctx.globalAlpha = 1 - p; ctx.strokeStyle = o.color; ctx.lineWidth = 2;
-      ctx.strokeRect(x0 + o.col * sz + pad, y0 + o.row * sz + pad, sz - 2 * pad, sz - 2 * pad);
+      if (o.d) mark(ctx, o.col, o.row, x0, y0, sz, o.d, o.color);
+      else ctx.strokeRect(x0 + o.col * sz + pad, y0 + o.row * sz + pad, sz - 2 * pad, sz - 2 * pad);
     }
     ctx.globalAlpha = 1;
     if (!skipFlashes) drawFlashes(ctx);
