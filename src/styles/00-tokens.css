@@ -22,8 +22,12 @@
   --svc-lambda: #b57bff;
   --svc-eks: #2dd4bf;
   --svc-ai: #ff7ac6;
+  --head: #ffc478;          /* the snake head */
   --paper: #f3efe4;
+  --paper-shade: #e4dece;
+  --paper-edge: #cfc8b4;
   --ink: #1b1b1b;
+  --ink-2: #5a564c;
   --hatch: rgba(255, 59, 92, 0.10);
   --waste-stripe: rgba(255, 59, 92, 0.55);
 
@@ -40,8 +44,22 @@
   --font-ui: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "Cascadia Mono", "SF Mono", "JetBrains Mono", Consolas, "Liberation Mono", Menlo, monospace;
 
+  /* Type scale: nothing outside these seven steps. Line heights: 1.2 display, 1.45 body. */
+  --fs-12: 12px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px; --fs-28: 28px; --fs-40: 40px; --fs-64: 64px;
+  --lh-display: 1.2; --lh-body: 1.45;
+
+  /* Durations (mirrored in CONFIG.fx.durMs) */
+  --dur-1: 80ms; --dur-2: 160ms; --dur-3: 240ms; --dur-4: 400ms;
+
+  /* LIGHT: one light, from the top left. Every highlight sits top-left and every shadow bottom-right,
+     in CSS and on canvas. Elevations therefore cast down and to the right. */
+  --elev-1: 1px 2px 4px rgba(0, 0, 0, 0.35);
+  --elev-2: 2px 6px 14px rgba(0, 0, 0, 0.40);
+  --elev-3: 4px 14px 32px rgba(0, 0, 0, 0.50);
+
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-quad: cubic-bezier(0.55, 0.085, 0.68, 0.53);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);   /* for things that land */
 }
 @media (max-height: 899px) { :root { --hud-h: 56px; } }
 @media (prefers-contrast: more) { :root { --hair: rgba(255, 255, 255, 0.16); --grid: rgba(78, 201, 255, 0.14); --grid-major: rgba(78, 201, 255, 0.28); } }

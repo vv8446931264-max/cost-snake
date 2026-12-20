@@ -377,8 +377,8 @@
       }
       for (let j = segs.length - 1; j >= 0; j--) {
         const [x, y] = segs[j], s = S * (j === 0 ? 1.1 : 1 - j * 0.015);
-        if (j === 0) { ctx.shadowColor = '#ffc478'; ctx.shadowBlur = 18; }
-        ctx.fillStyle = j === 0 ? '#ffc478' : '#ff9f43';
+        if (j === 0) { ctx.shadowColor = CS.util.cssVar('--head'); ctx.shadowBlur = 18; }
+        ctx.fillStyle = j === 0 ? CS.util.cssVar('--head') : '#ff9f43';
         ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x - s / 2, y - s / 2, s, s, 4); else ctx.rect(x - s / 2, y - s / 2, s, s); ctx.fill();
         ctx.shadowBlur = 0;
       }
@@ -1217,7 +1217,7 @@
         const sx = head - j * 17;
         if (sx < x0 - 2) continue;
         const sy = 230 + (RM ? 0 : 6 * Math.sin(sx / 24 - u / 150) * (1 - eo(L(u, 900, 1700))));
-        ctx.fillStyle = j === 0 ? '#ffc478' : '#ff9f43';
+        ctx.fillStyle = j === 0 ? CS.util.cssVar('--head') : '#ff9f43';
         rrect(sx - 7, sy - 7, 14, 14, 4); ctx.fill();
       }
       mline(good ? 'Collect it in the game.' : 'Dodge it in the game.', VW / 2, 284, L(u, 1300, 1900), F(700, 17), TONE, 'center', 24);
@@ -1524,7 +1524,7 @@
         later(rec, finish, 200);
       }
     };
-    later(rec, tick, 500);                   // the rise takes 500 ms
+    later(rec, tick, CS.CONFIG.fx.durMs.d4);   // the rise takes --dur-4 (400 ms)
   }
 
   /* ---------------- shared end-screen panels ---------------- */

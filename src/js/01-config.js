@@ -159,7 +159,8 @@
 
     fx: { toastMs: 2400, maxToasts: 2, maxParticles: 400, reducedParticleScale: 0.2,
           shakeSmall: [4, 150], shakeBig: [8, 300], hitStopBig: 60, hitStopDeath: 300, hitStopBossIntro: 60,
-          deathDesatPerSegMs: 30, deathDesatMaxMs: 600, countUpMs: 300, receiptLineMs: 90,
+          deathDesatPerSegMs: 30, deathDesatMaxMs: 600, countUpMs: 300, durMs: { d1: 80, d2: 160, d3: 240, d4: 400 },   // mirrors --dur-1..4 in 00-tokens.css
+           receiptLineMs: 90,
           particles: { collect: 12, spike: 18, cleanup: 30, writeoff: 6, architect: 40, bossDefeat: 120, victory: 300 },
           ceilingWarnEveryMs: { warn: 1200, panic: 600 } },
 

@@ -314,7 +314,7 @@ Reachable from Start, Pause, and the end screens. Sections:
           │ ◯   │   celebration, no catering."
 ```
 
-- Paper: 420 px wide (380 at 768p), background `#f3efe4`, text `#1b1b1b`, mono 14 px, 1 px dotted separators, bottom edge torn with a CSS `clip-path` zigzag. It rises from a slot at the board's bottom edge over 500 ms (ease-out-quint), then prints one line every 90 ms with a print tick sound. The verdict prints last; the stamp (PAID in green or OVER BUDGET in red, rotated −8°, scale from 1.6 to 1 over 200 ms) slams on; the cash-register sound fires. The CFO avatar (a 40 px circle with a tie glyph) and speech bubble appear to the left; the bubble shows a typing indicator until the narrator resolves (Section 9).
+- Paper: 420 px wide (380 at 768p), background `#f3efe4`, text `#1b1b1b`, mono 14 px, 1 px dotted separators, bottom edge torn with a CSS `clip-path` zigzag. It rises from a slot at the board's bottom edge over 400 ms (ease-out-quint), then prints one line every 90 ms with a print tick sound. The verdict prints last; the stamp (PAID in green or OVER BUDGET in red, rotated −8°, scale from 1.6 to 1 over 240 ms, ease-spring) slams on; the cash-register sound fires. The CFO avatar (a 40 px circle with a tie glyph) and speech bubble appear to the left; the bubble shows a typing indicator until the narrator resolves (Section 9).
 - Ledger math: unit costs per segment per Month: EC2 $1,400, RDS $1,100, EKS $900, S3 $350, Lambda $200. WASTE segments bill at the same unit cost and are also summed into the WASTE line. Platform baseline $18,000. Savings captured = points earned this Month × $10. Net = services + baseline − savings. Budget $75,000 flat. MoM delta = net vs last Month's net.
 - Verdict tiers by `ratio = net / budget`: < 0.60 excellent, < 0.85 good, < 1.00 fair, < 1.20 bad, else disaster. Lines in Section 10.
 - Enter (or the Continue button) closes it. Under reduced motion the receipt appears fully printed with a 200 ms fade and the stamp appears without scaling.
@@ -365,6 +365,12 @@ The look is a finance terminal, not a neon arcade: quiet dark surfaces, hairline
 | `--svc-lambda` | `#b57bff` | glyph ▲ |
 | `--svc-eks` | `#2dd4bf` | glyph ⬢ |
 | `--paper` / `--ink` | `#f3efe4` / `#1b1b1b` | receipt |
+| `--head` | `#ffc478` | snake head |
+| `--paper-shade` / `--paper-edge` / `--ink-2` | `#e4dece` / `#cfc8b4` / `#5a564c` | receipt paper shading, secondary ink |
+| `--fs-12 .. --fs-64` | 12 / 14 / 16 / 20 / 28 / 40 / 64 px | type scale; line heights `--lh-display` 1.2, `--lh-body` 1.45 |
+| `--dur-1 .. --dur-4` | 80 / 160 / 240 / 400 ms | durations, mirrored in `CONFIG.fx.durMs` |
+| `--ease-spring` | `cubic-bezier(0.34, 1.56, 0.64, 1)` | things that land (stamps) |
+| `--elev-1 .. --elev-3` | three box-shadows | one light from the top left, so every shadow is cast down and right |
 | radii | 2 px segments, 4 px chips, 8 px cards, 12 px receipt corners | |
 | spacing | 4 / 8 / 12 / 16 / 24 / 32 / 48 | |
 | glow | ceiling 12 px, head 10 px, satellites 8 px, title 16 px. Nothing else glows. | |
@@ -377,7 +383,7 @@ Service identity is never color alone: segments carry the glyph at 40% opacity, 
 - Display: `"Segoe UI Variable Display", "SF Pro Display", "Helvetica Neue", Inter, system-ui, sans-serif`, weight 700, letter-spacing −0.02em.
 - Body/UI: `system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif`.
 - Numeric and receipt: `"Cascadia Mono", "SF Mono", "JetBrains Mono", Consolas, "Liberation Mono", Menlo, monospace`, `font-variant-numeric: tabular-nums`.
-- Scale (px): 12 labels (uppercase, +0.08em), 13 captions, 14 body, 16 emphasis, 20 subtitle, 28 panel titles, 40 banners, 64 title, 96 grade stamp.
+- Scale (px): 12 labels (uppercase, +0.08em) and captions, 14 body, 16 emphasis, 20 subtitle, 28 panel titles, 40 banners, 64 title and grade stamp. Nothing outside the scale.
 - Minimum text size anywhere: 12 px. HUD text contrast ≥ 4.5:1 against `--bg-2`.
 
 ### 6.3 Drawing rules
@@ -392,7 +398,7 @@ Service identity is never color alone: segments carry the glyph at 40% opacity, 
 
 | Moment | Spec | Reduced motion |
 |---|---|---|
-| Screen enter / exit | 400 ms translateY 16→0 + fade, ease-out-quint / 200 ms fade ease-in-quad | 150 ms fade |
+| Screen enter / exit | 400 ms translateY 16→0 + fade, ease-out-quint / 160 ms fade ease-in-quad | 160 ms fade |
 | Micro (chips, toggles) | 120 ms | same |
 | Toast | in 200 ms from 8 px below, out 200 ms | fade only |
 | Count-up numbers | 300 ms | instant |
