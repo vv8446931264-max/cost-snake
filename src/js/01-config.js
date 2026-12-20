@@ -160,7 +160,7 @@
     fx: { toastMs: 2400, maxToasts: 2, maxParticles: 400, reducedParticleScale: 0.2,
           shakeSmall: [4, 150], shakeBig: [8, 300], hitStopBig: 60, hitStopDeath: 300, hitStopBossIntro: 60,
           deathDesatPerSegMs: 30, deathDesatMaxMs: 600, countUpMs: 300, durMs: { d1: 80, d2: 160, d3: 240, d4: 400 }, monthHoldMs: 200,   // mirrors --dur-1..4 in 00-tokens.css
-           receiptLineMs: 90,
+           receiptLineMs: 90, receiptPauseMs: 150,
           // board depth (SPEC 6.3): extrusion heights as fractions of a cell; light from the top left
           depth: { seg: 0.14, head: 0.22, item: 0.10, itemFloat: 0.06, bobPx: 2, bobMs: 1600, parallaxPx: 3,
                    sideDark: 0.35, wasteSideDark: 0.45, shadowAlpha: 0.35, cornerR: 0.3, majorEvery: 4 },

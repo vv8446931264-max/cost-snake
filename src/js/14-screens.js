@@ -1366,8 +1366,9 @@
 
   /* ---------------- INVOICE (the signature moment) ---------------- */
   function zigzag(n, depth) {
-    const pts = ['0 0', '100% 0'];
-    for (let i = n; i >= 0; i--) pts.push((i / n * 100).toFixed(3) + '% ' + (i % 2 === 0 ? '100%' : 'calc(100% - ' + depth + 'px)'));
+    // Torn top edge: teeth of uneven depth (fixed hash, no random draws), then the flat sides and bottom.
+    const pts = ['0 100%', '100% 100%'];
+    for (let i = n; i >= 0; i--) pts.push((i / n * 100).toFixed(3) + '% ' + (i % 2 ? ((Math.sin(i * 12.9898) * 43758.5453 % 1 + 1) % 1 * 0.6 + 0.4) * depth : 0).toFixed(1) + 'px');
     return 'polygon(' + pts.join(', ') + ')';
   }
 
@@ -1394,7 +1395,7 @@
     };
     const cell = (text, cls) => h('span', cls || null, text);
     const sep = () => h('div', 'rc-sep rc-line');
-    const step = (...els) => { inv.steps.push(els); els.forEach(e => paper.append(e)); };
+    const step = (...els) => { inv.steps.push(els); els.forEach(e => paper.append(e)); return els; };
 
     step(row('rc-center rc-bold', cell(L.account || CS.CONFIG.account)));
     step(row(null, cell('BILLING PERIOD'), cell((L.month || '') + ' ' + (L.year || ''))));
@@ -1415,7 +1416,7 @@
     });
     step(sep(), row('rc-waste rc-memo', cell('  of which WASTE (' + plural(L.wasteUnits || 0, 'unit', 'units') + ')'), cell(usd(L.wasteUSD || 0))));
     if (L.wasteHours) step(row('rc-fun', cell('  = ' + L.wasteHours.toLocaleString('en-US') + ' engineer-hours, gone'), cell('')));
-    step(row('rc-net', cell('NET'), cell(usd(L.netUSD))));
+    step(row('rc-net', cell('NET'), cell(usd(L.netUSD))))[0].pause = CS.CONFIG.fx.receiptPauseMs;   // the total waits a beat before it prints
     if (L.bonus && L.bonus.pts) step(row('rc-memo rc-bonus', cell('  bonus points (score only, not dollars)'), cell('+' + L.bonus.pts + ' pts')));
     step(row(null, cell('BUDGET'), cell(usd(L.budgetUSD))));
     if (L.whatIf) step(row('rc-whatif', cell('WHAT-IF ' + L.whatIf.text), cell(usd(-L.whatIf.usd))));
@@ -1503,7 +1504,7 @@
     const on = els => els.forEach(e => e.classList.add('on'));
 
     if (rm()) {
-      inv.paper.classList.add('instant');
+      inv.paper.classList.add('instant', 'done');
       inv.steps.forEach(on);
       inv.stamp.classList.add('static');
       play('cashRegister');
@@ -1511,20 +1512,26 @@
       return;
     }
 
-    inv.paper.classList.add('rise');
+    // Each line is fed in at the top: the paper advances by that line's height (its --rc-y), one line per receiptLineMs.
+    const p = inv.paper, H = p.offsetHeight, lineMs = CS.CONFIG.fx.receiptLineMs;
+    p.style.setProperty('--rc-ms', lineMs + 'ms');
+    p.classList.add('feed');
     let i = 0;
     const tick = () => {
       if (i < inv.steps.length) {
-        on(inv.steps[i++]);
+        const els = inv.steps[i++], last = els[els.length - 1];
+        on(els);
+        p.style.setProperty('--rc-y', Math.max(0, H - last.offsetTop - last.offsetHeight - 6) + 'px');
         play('printTick');
-        later(rec, tick, CS.CONFIG.fx.receiptLineMs || 90);
+        // The line after a pause (the total) waits its pause first.
+        const nx = inv.steps[i];
+        later(rec, tick, lineMs + (nx && nx.pause || 0));
       } else {
-        inv.stamp.classList.add('slam');
-        play('cashRegister');
-        later(rec, finish, 200);
+        p.style.setProperty('--rc-y', '0px');
+        later(rec, () => { p.classList.add('done'); inv.stamp.classList.add('slam'); play('cashRegister'); later(rec, finish, 200); }, lineMs);
       }
     };
-    later(rec, tick, CS.CONFIG.fx.durMs.d4);   // the rise takes --dur-4 (400 ms)
+    tick();
   }
 
   /* ---------------- shared end-screen panels ---------------- */
