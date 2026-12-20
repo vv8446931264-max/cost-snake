@@ -350,5 +350,10 @@
 
   // Motion table: the savings counter waits for a flying amount to land, then counts up (fx.countUpMs).
   function hold(ms) { money.hold = performance.now() + ms; }
-  CS.hud = { init, update, banner, hold, el: k => R && R[k] };
+  // Waste eaten: the forecast meter (its % on phones, where the meter is hidden) pulses once in --danger.
+  function pulse() {
+    const e = R && (R.fMeter.offsetParent ? R.fMeter : R.fPct);
+    if (e && e.animate) e.animate([{ boxShadow: '0 0 0 3px ' + CS.util.cssVar('--danger') }, { boxShadow: '0 0 0 0 transparent' }], CS.CONFIG.fx.durMs.d4);
+  }
+  CS.hud = { init, update, banner, hold, pulse, el: k => R && R[k] };
 })();

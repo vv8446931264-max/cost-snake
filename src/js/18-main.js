@@ -664,10 +664,12 @@
       buzz(big ? [60, 40, 60] : 40);
       if (big) { CS.effects.hitStop(C.fx.hitStopBig); CS.effects.shake(...C.fx.shakeBig); }
       else CS.effects.shake(...C.fx.shakeSmall);
+      CS.hud.pulse();
       tip(item);
     });
     // Motion table (SPEC 6.5): a soft tick per spawn, pitched by kind (trail dots excepted: they come in bursts).
     on('item:spawn', ({ item }) => { const d = C.items[item.kind]; if (item.kind !== 'data_charge') CS.audio.play('spawn', { pitch: d.rare ? 1.5 : d.kind === 'green' || d.decoy ? 1 : 0.75 }); });
+    on('snake:grow', ({ segments }) => { if (segments[0].waste) growQ.push(...segments); });
     on('item:writeoff', ({ item }) => {
       CS.effects.burst(item.col, item.row, color('--text-3'), P.writeoff);
       CS.effects.text(item.col, item.row, 'written off', color('--text-2'));
@@ -823,6 +825,16 @@
 
   // One cue, in the hatched strip above the ceiling (outside the snake's lane), until the first direction.
   let cueOn = false;
+  // Waste eaten: each new WASTE segment bumps (an outline) and thuds as it pushes out of the tail, one per tick.
+  const growQ = [];
+  function emerge(segs) {
+    for (let i = growQ.length; i--;) {
+      const g = growQ[i], j = segs.indexOf(g);
+      if (j > 0 && g.col === segs[j - 1].col && g.row === segs[j - 1].row) continue;   // still stacked under the tail
+      growQ.splice(i, 1);
+      if (j > 0) { CS.effects.outline(g.col, g.row, color('--danger')); CS.audio.play('wasteEat'); }
+    }
+  }
   function startCue(on) {
     let el = $('start-cue');
     if (!el) { el = document.createElement('div'); el.id = 'start-cue'; el.setAttribute('role', 'status'); $('frame').append(el); }
@@ -862,6 +874,7 @@
         }
         if (s.time.acc > tickMs(s)) s.time.acc = tickMs(s);
       }
+      if (growQ.length) emerge(s.snake.segments);
       CS.audio.setIntensity(s.forecast.value / 100);
       // ceiling warning, rate-limited (SPEC 7)
       const f = s.forecast.value;
