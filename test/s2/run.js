@@ -34,6 +34,7 @@ function makeWorld(mode = 'standard') {
     contexts: [],            // every constructed AudioContext
     clock: { ms: 10000 },    // fake wall clock for performance.now()
     timers: [],              // fake setTimeout queue
+    intervals: [],           // fake setInterval list (the music scheduler)
     consoleCalls: [],        // any console.* output
   };
   const bad = msg => world.violations.push(msg);
@@ -135,6 +136,8 @@ function makeWorld(mode = 'standard') {
     },
     performance: { now: () => world.clock.ms },
     setTimeout: (fn, delay) => { world.timers.push({ fn, delay }); return world.timers.length; },
+    setInterval: (fn, delay) => { world.intervals.push({ fn, delay }); return 1000 + world.intervals.length; },
+    clearInterval: id => { const t = world.intervals[id - 1001]; if (t) t.cancelled = true; },
     clearTimeout: id => { const t = world.timers[id - 1]; if (t) t.cancelled = true; },
     Math, Date, Object, Array, Set, Map, Number, Float32Array, Promise, Error, isFinite,
   };
@@ -196,7 +199,7 @@ test('play / selfTest / settings before init create no context and no nodes', ()
 });
 
 console.log('init');
-test('init creates one context, master gain -> compressor -> destination, resumes it; idempotent', () => {
+test('init creates one context, master gain -> compressor -> limiter -> destination, resumes it; idempotent', () => {
   const w = makeWorld();
   w.audio.init(); w.audio.init(); w.audio.init();
   assert.strictEqual(w.contexts.length, 1);
@@ -205,7 +208,9 @@ test('init creates one context, master gain -> compressor -> destination, resume
   const comp = c.nodes.find(n => n.kind === 'compressor');
   assert.ok(master && comp);
   assert.ok(master.outputs.includes(comp), 'master -> compressor');
-  assert.ok(comp.outputs.includes(c.destination), 'compressor -> destination');
+  const lim = c.nodes.filter(n => n.kind === 'compressor')[1];       // brief section 7: limiter on the master bus
+  assert.ok(lim && comp.outputs.includes(lim), 'compressor -> limiter');
+  assert.ok(lim.outputs.includes(c.destination), 'limiter -> destination');
   assert.strictEqual(c.state, 'running', 'suspended context was resumed');
   assert.strictEqual(c.buffers, 1, 'noise buffer created exactly once');
   assert.strictEqual(master.gain.value, 0.8, 'default volume');
@@ -559,6 +564,247 @@ test('context in "suspended" (autoplay blocked) state gets resume() attempts on 
   assert.doesNotThrow(() => w.audio.play('collect'));
   assert.ok(c.resumeCalls > before);
   process.on('unhandledRejection', () => { /* would fail the run if our catch were missing */ });
+});
+
+/* ------------------------------------------------------------------ brief section 7: event sounds, music layers, limiter */
+
+const EVENTS = ['spawn', 'saveEat', 'wasteEat', 'tailCut', 'nearMiss', 'danger', 'latch', 'decoyWrong', 'monthCadence', 'deathHit'];
+// A natural minor pitch classes (A B C D E F G), the key of the music loop
+const IN_A_MINOR = f => [9, 11, 0, 2, 4, 5, 7].includes(((Math.round(69 + 12 * Math.log2(f / 440)) % 12) + 12) % 12);
+const span = list => Math.max(...list.map(s => s.stopTime)) - Math.min(...list.map(s => s.startTime));
+function tickMusic(w) { const iv = w.intervals.filter(t => !t.cancelled); if (iv.length) iv[iv.length - 1].fn(); }
+// The music graph is built in one go: lowpass, bus (-> master), bass, tension bus, lift bus.
+function musicNodes(c) {
+  const master = c.nodes.find(n => n.kind === 'gain');
+  const filter = c.nodes.find(n => n.kind === 'biquad' && n.outputs.length && n.outputs[0].outputs.includes(master));
+  const i = c.nodes.indexOf(filter);
+  return { master, filter, bus: c.nodes[i + 1], bass: c.nodes[i + 2], tension: c.nodes[i + 3], lift: c.nodes[i + 4] };
+}
+
+console.log('section 7 event sounds');
+test('every event recipe exists, schedules cleanly, and lasts under 250 ms (monthCadence excepted)', () => {
+  const w = ready();
+  const c = w.ctx();
+  assert.deepStrictEqual(Array.from(w.audio.eventNames), EVENTS);
+  for (const name of EVENTS) {
+    const i = c.sources.length, n0 = c.nodes.length;
+    w.audio.play(name);
+    const mine = c.sources.slice(i);
+    assert.ok(mine.length >= 1, name + ' made no sound');
+    const len = span(mine);
+    if (name === 'monthCadence') assert.ok(len > 0.25 && len < 1.5, 'monthCadence length ' + len);
+    else assert.ok(len < 0.25, name + ' lasts ' + Math.round(len * 1000) + ' ms');
+    c.advance(5);
+    assert.strictEqual(w.audio._stats().voices, 0, name + ' voice not released');
+    assert.strictEqual(c.nodes.slice(n0).filter(n => !n.disconnected).length, 0, name + ' leaked nodes');
+  }
+  assert.deepStrictEqual(w.violations, []);
+  assert.strictEqual(w.consoleCalls.length, 0);
+});
+test('event sounds and the music loop are tuned to A natural minor; spawn honours {pitch} and stays in key', () => {
+  const w = ready();
+  const c = w.ctx();
+  for (const name of EVENTS) {
+    for (const p of name === 'spawn' ? [0.5, 0.8, 1, 1.13, 1.37, 2] : [1]) {
+      const i = c.sources.length;
+      w.clock.ms += 100;
+      w.audio.play(name, { pitch: p });
+      for (const s of c.sources.slice(i)) {
+        if (s.kind !== 'oscillator' || !s.frequency.events.length) continue;
+        const f = s.frequency.events[0].value;
+        assert.ok(IN_A_MINOR(f), name + ' (pitch ' + p + ') plays ' + f.toFixed(2) + ' Hz, outside A minor');
+      }
+      c.advance(5);
+    }
+  }
+  const spawnF = p => { const i = c.sources.length; w.clock.ms += 100; w.audio.play('spawn', { pitch: p }); const f = c.sources[i].frequency.events[0].value; c.advance(5); return f; };
+  assert.ok(Math.abs(spawnF(1) - 880) < 0.01, 'spawn is A5 at pitch 1');
+  assert.ok(spawnF(1.5) > spawnF(1) && spawnF(0.6) < spawnF(1), 'spawn follows {pitch}');
+  // the cadence ends on the home chord with A in the bass
+  let i = c.sources.length; w.audio.play('monthCadence');
+  const cad = c.sources.slice(i), lastStart = Math.max(...cad.map(s => s.startTime));
+  assert.ok(cad.filter(s => s.startTime === lastStart).some(s => s.frequency.events[0].value === 110), 'cadence resolves to A');
+  c.advance(5);
+  // the music loop with tension and lift on: every note in the scale
+  w.audio.music(true); w.audio.setTension(1); w.audio.lift();
+  i = c.sources.length;
+  for (let k = 0; k < 30; k++) { tickMusic(w); c.advance(0.1); }
+  const notes = c.sources.slice(i).filter(s => s.kind === 'oscillator');
+  assert.ok(notes.length > 20, 'music scheduled notes: ' + notes.length);
+  for (const s of notes) assert.ok(IN_A_MINOR(s.frequency.value), 'music note ' + s.frequency.value + ' outside A minor');
+  w.audio.music(false);
+});
+test('tailCut reuses the freed figure (C5 E5 G5) and adds a paper click; freed itself is unchanged', () => {
+  const w = ready();
+  const c = w.ctx();
+  let i = c.sources.length; w.audio.play('freed');
+  let s = c.sources.slice(i);
+  assert.deepStrictEqual(s.map(x => x.frequency.events[0].value), [523.25, 659.25, 783.99]);
+  assert.deepStrictEqual(s.map(x => Math.round((x.startTime - s[0].startTime) * 1000)), [0, 70, 140]);
+  c.advance(5);
+  i = c.sources.length; w.audio.play('tailCut');
+  s = c.sources.slice(i);
+  assert.deepStrictEqual(s.filter(x => x.kind === 'oscillator').map(x => x.frequency.events[0].value), [523.25, 659.25, 783.99]);
+  const click = s.filter(x => x.kind === 'bufferSource');
+  assert.ok(click.length >= 1 && click[0].startTime > Math.max(...s.filter(x => x.kind === 'oscillator').map(x => x.startTime)), 'click after the notes');
+});
+
+console.log('section 7 music and mix');
+test('limiter: last stage before the destination, hard knee, ratio >= 20, fast attack', () => {
+  const w = ready();
+  const c = w.ctx();
+  const lim = c.nodes.find(n => n.kind === 'compressor' && n.outputs.includes(c.destination));
+  assert.ok(lim, 'a compressor feeds the destination');
+  assert.strictEqual(c.destination && c.nodes.filter(n => n.outputs.includes(c.destination)).length, 1, 'only the limiter feeds the destination');
+  assert.strictEqual(lim.knee.value, 0);
+  assert.ok(lim.ratio.value >= 20, 'ratio ' + lim.ratio.value);
+  assert.ok(lim.attack.value <= 0.002, 'attack ' + lim.attack.value);
+  assert.ok(lim.threshold.value <= -3 && lim.threshold.value >= -12, 'threshold ' + lim.threshold.value);
+  // every voice and the music bus reach the destination only through the limiter
+  w.audio.play('saveEat'); w.audio.music(true); tickMusic(w);
+  const reaches = (n, seen = new Set()) => { if (n === lim) return true; if (seen.has(n)) return false; seen.add(n); return n.outputs.length > 0 && n.outputs.every(o => o !== c.destination && reaches(o, seen)); };
+  for (const n of c.nodes) if (n.kind !== 'destination' && n !== lim && n.outputs.length) assert.ok(reaches(n), n.kind + ' bypasses the limiter');
+  w.audio.music(false);
+});
+test('peak with 1 vs 10 simultaneous sounds (static model of the real chain; the fake context renders no samples)', () => {
+  // Input peak = coherent sum of each voice's envelope peaks x voice gain x master volume (an upper bound).
+  // Output = glue compressor then limiter, both as hard-knee static curves with the parameters init() set.
+  const w = ready();
+  const c = w.ctx();
+  const [glue, lim] = c.nodes.filter(n => n.kind === 'compressor');
+  // Hard-knee static curve plus the automatic make-up gain browsers add (WebKit/Chromium compressor kernel:
+  // make-up = (1 / gain at 0 dBFS input) ^ 0.6).
+  const raw = (db, node) => (db <= node.threshold.value ? db : node.threshold.value + (db - node.threshold.value) / node.ratio.value);
+  const curve = (db, node) => raw(db, node) - 0.6 * raw(0, node);
+  const db = x => 20 * Math.log10(x);
+  const master = c.nodes.find(n => n.kind === 'gain');
+  const peakOf = names => {
+    const n0 = c.nodes.length;
+    for (const nm of names) { w.clock.ms += 100; w.audio.play(nm); }
+    const mine = c.nodes.slice(n0);
+    const outs = mine.filter(n => n.kind === 'gain' && n.outputs.includes(master));          // one per voice
+    const voiceOf = n => { let x = n; for (let k = 0; k < 6 && x; k++) { if (outs.includes(x)) return x; x = x.outputs[0]; } return null; };
+    let total = 0;
+    for (const g of mine) {
+      if (g.kind !== 'gain') continue;
+      const lin = g.gain.events.filter(e => e.type === 'lin').map(e => e.value);
+      const v = lin.length && voiceOf(g);
+      if (v) total += Math.max(...lin) * v.gain.value * (g.outputs[0] !== v && g.outputs[0].kind === 'gain' ? g.outputs[0].gain.value : 1);
+    }
+    c.advance(5);
+    return curve(curve(db(total * 0.8), glue), lim);
+  };
+  const one = peakOf(['deathHit']);
+  const ten = peakOf(EVENTS.filter(n => n !== 'monthCadence').concat(['bigSpike']));
+  const ceiling = curve(0, lim);                           // what a 0 dBFS input to the limiter comes out at
+  console.log('       model peak: 1 sound ' + one.toFixed(2) + ' dBFS, 10 sounds ' + ten.toFixed(2) + ' dBFS, ceiling ' + ceiling.toFixed(2) + ' dBFS');
+  assert.ok(Math.abs(ten - one) < 1, '1 vs 10 sounds differ by ' + (ten - one).toFixed(2) + ' dB');
+  assert.ok(ten < -1 && one < -1, 'peak stays under -1 dBFS (no clipping)');
+});
+test('setTension / lift / duck / cutMusic exist and never throw, before init, without music, and with junk input', () => {
+  const calls = w => {
+    for (const x of [0, 0.5, 1, -1, 7, NaN, 'x', null, undefined]) { w.audio.setTension(x); w.audio.duck(x); }
+    w.audio.lift(); w.audio.lift(); w.audio.cutMusic(); w.audio.cutMusic();
+  };
+  for (const fn of ['setTension', 'lift', 'duck', 'cutMusic']) assert.strictEqual(typeof makeWorld().audio[fn], 'function', fn);
+  const pre = makeWorld();
+  assert.doesNotThrow(() => calls(pre));
+  assert.strictEqual(pre.contexts.length, 0, 'no context before init');
+  assert.doesNotThrow(() => calls(makeWorld('none')));
+  const w = ready();
+  assert.doesNotThrow(() => calls(w));
+  w.audio.music(true); tickMusic(w);
+  assert.doesNotThrow(() => calls(w));
+  assert.deepStrictEqual(w.violations, []);
+  assert.strictEqual(w.consoleCalls.length, 0);
+});
+test('setTension fades the tension layer in and out; the Forecast above warnAt also raises it', () => {
+  const w = ready();
+  const c = w.ctx();
+  w.audio.music(true); tickMusic(w);
+  const bus = musicNodes(c).tension;
+  assert.ok(bus && bus.gain.value === 0 && bus.outputs.includes(musicNodes(c).filter), 'tension bus starts silent');
+  w.audio.setTension(1);
+  let e = bus.gain.events[bus.gain.events.length - 1];
+  assert.deepStrictEqual([e.type, e.value], ['target', 1]);
+  assert.ok(e.tc >= 0.1, 'fades, does not jump');
+  w.audio.setTension(0);
+  e = bus.gain.events[bus.gain.events.length - 1];
+  assert.deepStrictEqual([e.type, e.value], ['target', 0]);
+  w.audio.setIntensity(0.5);
+  assert.strictEqual(w.audio._musicStats().tension, 0, 'forecast 50%: no tension');
+  w.audio.setIntensity(0.9);
+  assert.strictEqual(w.audio._musicStats().tension, 1, 'forecast at panicAt: full tension');
+  w.audio.music(false);
+});
+test('lift plays the lift layer for exactly 2 bars (16 eighth notes)', () => {
+  const w = ready();
+  const c = w.ctx();
+  w.audio.music(true); tickMusic(w);
+  const liftBus = musicNodes(c).lift;
+  assert.ok(liftBus.outputs.includes(musicNodes(c).bus), 'lift bus feeds the music bus directly (no lowpass)');
+  w.audio.lift();
+  const liftNotes = new Set();
+  for (let k = 0; k < 80; k++) {                          // count before the notes end (ended notes disconnect)
+    tickMusic(w);
+    for (const n of c.nodes) if (n.kind === 'gain' && n.outputs.includes(liftBus)) liftNotes.add(n);
+    c.advance(0.1);
+  }
+  assert.strictEqual(liftNotes.size, 16, 'lift notes: ' + liftNotes.size);
+  assert.strictEqual(w.audio._musicStats().lift, 0);
+  w.audio.music(false);
+});
+test('duck dips the bass for 100 ms and brings it back; saveEat ducks before its rising figure', () => {
+  const w = ready();
+  const c = w.ctx();
+  w.audio.music(true); tickMusic(w);
+  const bass = musicNodes(c).bass;
+  assert.ok(bass.outputs.includes(musicNodes(c).filter), 'bass gain');
+  w.audio.duck(100);
+  let ev = bass.gain.events.filter(e => e.type === 'target');
+  assert.ok(ev.length === 2 && ev[0].value < 0.5 && ev[0].time === c.currentTime, 'ducks now');
+  assert.ok(Math.abs(ev[1].time - ev[0].time - 0.1) < 1e-9 && ev[1].value === 1, 'back after 100 ms');
+  c.advance(1);
+  const i = c.sources.length;
+  w.audio.play('saveEat');
+  ev = bass.gain.events.filter(e => e.type === 'target');
+  const duckAt = ev[ev.length - 2].time;
+  const notes = c.sources.slice(i);
+  assert.ok(Math.min(...notes.map(s => s.startTime)) > duckAt, 'figure starts after the duck');
+  assert.ok(notes.length === 2 && notes[1].frequency.events[0].value > notes[0].frequency.events[0].value, 'rising two-note figure');
+  w.audio.music(false);
+});
+test('cutMusic silences every music layer inside 50 ms and stops the loop; music(true) brings it back', () => {
+  const w = ready();
+  const c = w.ctx();
+  w.audio.music(true); w.audio.setTension(1); w.audio.lift(); tickMusic(w);
+  const bus = musicNodes(c).bus;
+  w.audio.cutMusic();
+  const ramp = bus.gain.events.find(e => e.type === 'lin');
+  assert.ok(ramp && ramp.value === 0 && ramp.time - c.currentTime <= 0.05, 'linear ramp to 0 inside 50 ms');
+  assert.ok(!bus.gain.events.some(e => e.time > ramp.time), 'nothing scheduled after the cut');
+  assert.strictEqual(w.audio._musicStats().on, false);
+  const n0 = c.sources.length;
+  for (const iv of w.intervals) iv.fn();                 // even a stale scheduler tick schedules nothing
+  assert.strictEqual(c.sources.length, n0, 'no notes after the cut');
+  w.audio.music(true);
+  const back = bus.gain.events[bus.gain.events.length - 1];
+  assert.ok(back.type === 'target' && back.value > 0, 'music(true) restores the bus');
+  w.audio.music(false);
+});
+test('mute still silences everything: event sounds, music layers, duck / lift / tension', () => {
+  const w = ready();
+  const c = w.ctx();
+  w.audio.music(true); tickMusic(w);
+  w.audio.setMuted(true);
+  const n0 = c.nodes.length;
+  for (const n of EVENTS.concat(NAMES)) w.audio.play(n);
+  w.audio.setTension(1); w.audio.lift();
+  for (let k = 0; k < 10; k++) { tickMusic(w); c.advance(0.1); }
+  assert.strictEqual(c.nodes.length, n0, 'nodes created while muted');
+  const master = c.nodes.find(n => n.kind === 'gain');
+  assert.strictEqual(master.gain.events[master.gain.events.length - 1].value, 0, 'master at 0 (covers music already scheduled)');
+  w.audio.music(false);
 });
 
 console.log('\n' + passed + ' passed' + (process.exitCode ? ', with FAILURES' : ', 0 failed'));

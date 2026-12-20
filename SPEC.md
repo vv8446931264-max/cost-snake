@@ -437,6 +437,8 @@ Web Audio only, synthesized at runtime, no files. API: `CS.audio.init()` (called
 | `uiClick` / `uiToggle` | SHOULD | sine 1000 Hz 20 ms / 1200 Hz 30 ms, gain 0.15 |
 | ambient layer | COULD | a quiet two-oscillator pad whose lowpass cutoff rises with Forecast; off switch in Settings |
 
+Commercial pass (brief section 7): every event sound and the music sit in A natural minor (home note A). Event sounds, each under 250 ms except `monthCadence`: `spawn` (soft tick, `{pitch}` snapped to the scale), `saveEat` (E5→A5, ducks the music bass 100 ms first), `wasteEat` (A2→E2 thud), `tailCut` (the `freed` C5-E5-G5 figure, then a paper click), `nearMiss` (breath whoosh), `danger` (F2→E2 pulse, one shot), `latch` (two clicks), `decoyWrong` (B4→F4), `monthCadence` (F-G-Am, about 1.1 s), `deathHit` (one low hit). Music layers: base (always), tension (`setTension(0..1)`, or the Forecast above `warnAt`), lift (`lift()`, 2 bars). `duck(ms)` dips the bass; `cutMusic()` silences all music in 40 ms. Master chain: master gain → glue compressor → limiter (threshold -6 dB, knee 0, ratio 20, attack 1 ms) → destination.
+
 No sound plays before the first user gesture. Audio does not depend on reduced motion.
 
 ## 8. Accessibility and input

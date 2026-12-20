@@ -17,6 +17,18 @@
  *   play('ceilingWarn', { forecast })  enforces the SPEC cadence itself (1.2 s above 75%, 0.6 s above 90%); without it a
  *                                      500 ms floor applies so the warning can never be spammed
  *   CS.audio._stats()                  { voices, state, muted, volume } for tests / debug
+ *
+ * Key: everything sits in A natural minor (A B C D E F G), the key of the music loop (bass A2 E3 C3 G2, lead A4 C5 E5
+ * D5 B4 G4); the home note is A. Event sounds (play(name)), all under 250 ms except monthCadence:
+ *   spawn (soft tick; {pitch} is snapped to the nearest A-minor note), saveEat (E5 -> A5, ducks the music bass 100 ms
+ *   first), wasteEat (A2 -> E2 thud), tailCut (C5 E5 G5 like 'freed', then a paper click), nearMiss (breath whoosh),
+ *   danger (F2 -> E2 pulse, one shot: the caller repeats it), latch (two clicks, A4 / E5), decoyWrong (B4 -> F4),
+ *   monthCadence (F - G - Am, Aeolian cadence home to A), deathHit (one low A1 hit). Names: CS.audio.eventNames.
+ * Music layers (all through one music bus into master, so mute silences them too):
+ *   base (bass + lead, always plays while music is on), tension (in-scale ostinato; level = max(setTension(x),
+ *   Forecast above CONFIG.forecast.warnAt via setIntensity), faded), lift (bright arpeggio for 2 bars after lift()).
+ *   duck(ms) dips the bass, cutMusic() takes the whole music bus to 0 inside 40 ms and stops the loop until music(true).
+ * Master chain: master gain -> glue compressor -> brick-wall limiter (ratio 20, knee 0, 1 ms attack) -> destination.
  */
 (function () {
   'use strict';
@@ -36,6 +48,7 @@
   const DEFAULT_VOLUME = 0.8;   // matches CS.state default settings.volume
   const NOISE_SECONDS = 1;      // shared white-noise buffer, created once per context
   const SELFTEST_GAP_MS = 300;
+  const LIMIT_DB = -6;          // limiter ceiling (dBFS, before the browser's own make-up gain)
 
   let ctx = null, master = null, noiseBuf = null;
   let failed = false;           // Web Audio unavailable: stay silent, do not retry on every keypress
@@ -70,8 +83,15 @@
       comp.ratio.value = 6;
       comp.attack.value = 0.003;
       comp.release.value = 0.2;
+      const lim = c.createDynamicsCompressor();          // limiter: stacked events never push the peak past the ceiling
+      lim.threshold.value = LIMIT_DB;
+      lim.knee.value = 0;
+      lim.ratio.value = 20;
+      lim.attack.value = 0.001;
+      lim.release.value = 0.1;
       m.connect(comp);
-      comp.connect(c.destination);
+      comp.connect(lim);
+      lim.connect(c.destination);
       const len = Math.max(1, Math.floor(c.sampleRate * NOISE_SECONDS));
       const buf = c.createBuffer(1, len, c.sampleRate);  // one shared noise buffer, reused by every burst
       const data = buf.getChannelData(0);
@@ -329,7 +349,104 @@
   RECIPES.opusActivate = { build(v, t) { opusArpeggio(v, t, 1); } };
 
   // Waste freed from the tail: three rising notes (C5 E5 G5).
-  RECIPES.freed = { build(v, t) { [523.25, 659.25, 783.99].forEach((f, i) => tone(v, { type: 'sine', f, t: t + i * 0.07, a: 0.003, d: 0.09, peak: 0.24 })); } };
+  function freedNotes(v, t, step, d) {
+    [523.25, 659.25, 783.99].forEach((f, i) => tone(v, { type: 'sine', f, t: t + i * step, a: 0.003, d, peak: 0.24 }));
+  }
+  RECIPES.freed = { build(v, t) { freedNotes(v, t, 0.07, 0.09); } };
+
+  /* ---------------------------------------------------------------- event sounds (brief section 7), A natural minor */
+  // A minor scale note nearest to f (Hz). Pitch classes A B C D E F G = 9 11 0 2 4 5 7.
+  const IN_SCALE = [true, false, true, false, true, true, false, true, false, true, false, true];
+  function snapToScale(f) {
+    let n = Math.round(69 + 12 * Math.log2(f / 440));
+    if (!IN_SCALE[((n % 12) + 12) % 12]) n -= 1;            // every gap in this scale is one semitone wide
+    return 440 * Math.pow(2, (n - 69) / 12);
+  }
+  const EVENT_NAMES = Object.freeze(['spawn', 'saveEat', 'wasteEat', 'tailCut', 'nearMiss', 'danger', 'latch',
+    'decoyWrong', 'monthCadence', 'deathHit']);
+
+  // Soft tick, A5 by default; {pitch} moves it, snapped to the nearest scale note so any pitch stays in key.
+  RECIPES.spawn = {
+    build(v, t) {
+      const f = snapToScale(clamp(880 * v.pitch, 110, 7040)) / v.pitch;   // tone() multiplies by v.pitch again
+      tone(v, { type: 'sine', f, t, a: 0.002, d: 0.05, peak: 0.09 });
+      tone(v, { type: 'triangle', f: f * 2, t, a: 0.001, d: 0.02, peak: 0.03 });
+    },
+  };
+  // Rising two-note figure E5 -> A5 (fifth up to the home note). play() ducks the bass 100 ms first (see `duck`).
+  RECIPES.saveEat = {
+    duck: 100,
+    build(v, t) {
+      tone(v, { type: 'triangle', f: 659.26, t: t + 0.01, a: 0.004, d: 0.08, peak: 0.28 });
+      tone(v, { type: 'triangle', f: 880, t: t + 0.08, a: 0.004, d: 0.1, peak: 0.3 });
+    },
+  };
+  // Low thud: A2 falling to E2 plus a short low noise body. One per grown segment (the caller repeats it).
+  RECIPES.wasteEat = {
+    build(v, t) {
+      tone(v, { type: 'sine', f: 110, to: 82.41, t, a: 0.003, d: 0.12, peak: 0.45 });
+      tone(v, { type: 'triangle', f: 220, to: 164.81, t, a: 0.003, d: 0.05, peak: 0.12 });
+      noise(v, { type: 'lowpass', f: 380, t, a: 0.002, d: 0.045, peak: 0.22 });
+    },
+  };
+  // Three ascending notes (the 'freed' figure, tightened) then a paper click.
+  RECIPES.tailCut = {
+    build(v, t) {
+      freedNotes(v, t, 0.05, 0.07);
+      noise(v, { type: 'bandpass', f: 3200, q: 1.4, t: t + 0.16, a: 0.001, d: 0.012, peak: 0.2 });
+      noise(v, { type: 'highpass', f: 5000, t: t + 0.172, a: 0.001, d: 0.008, peak: 0.08 });
+    },
+  };
+  // Short breath-like whoosh: filtered noise swelling up and back.
+  RECIPES.nearMiss = {
+    build(v, t) {
+      noise(v, { type: 'bandpass', f: 500, to: 1700, q: 0.7, t, a: 0.06, d: 0.13, peak: 0.2 });
+    },
+  };
+  // Low two-note pulse F2 -> E2 (flat sixth falling to the fifth). One shot; the caller repeats it until clear.
+  RECIPES.danger = {
+    build(v, t) {
+      tone(v, { type: 'sawtooth', f: 87.31, t, a: 0.006, d: 0.075, peak: 0.26, lp: 520 });
+      tone(v, { type: 'sawtooth', f: 82.41, t: t + 0.1, a: 0.006, d: 0.085, peak: 0.26, lp: 520 });
+    },
+  };
+  // Latch click: a bright catch (A4) and the bolt landing (E5) 45 ms later.
+  RECIPES.latch = {
+    build(v, t) {
+      noise(v, { type: 'highpass', f: 2500, t, a: 0.001, d: 0.012, peak: 0.18 });
+      tone(v, { type: 'square', f: 440, t, a: 0.001, d: 0.02, peak: 0.12, lp: 2600 });
+      noise(v, { type: 'bandpass', f: 1800, q: 2, t: t + 0.045, a: 0.001, d: 0.02, peak: 0.22 });
+      tone(v, { type: 'square', f: 659.26, t: t + 0.045, a: 0.001, d: 0.03, peak: 0.1, lp: 2600 });
+    },
+  };
+  // Descending "wrong" figure B4 -> F4 (the scale's tritone).
+  RECIPES.decoyWrong = {
+    build(v, t) {
+      tone(v, { type: 'square', f: 493.88, t, a: 0.004, d: 0.08, peak: 0.16, lp: 1500 });
+      tone(v, { type: 'square', f: 349.23, to: 329.63, sweep: 0.12, t: t + 0.09, a: 0.004, d: 0.11, peak: 0.18, lp: 1500 });
+    },
+  };
+  // Month cadence: F - G - Am (Aeolian VI - VII - i), resolving to the home note A. About 1.1 s; the only long event.
+  RECIPES.monthCadence = {
+    build(v, t) {
+      const bus = gainNode(v, 0.55, v.out);
+      const chords = [
+        { at: 0, d: 0.2, notes: [349.23, 440, 523.25] },                 // F  A  C
+        { at: 0.22, d: 0.2, notes: [392, 493.88, 587.33] },              // G  B  D
+        { at: 0.44, d: 0.62, notes: [440, 523.25, 659.26, 880] },        // A  C  E  A
+      ];
+      for (const c of chords) for (const f of c.notes) tone(v, { type: 'triangle', f, t: t + c.at, a: 0.008, d: c.d, peak: 0.22, bus });
+      tone(v, { type: 'sine', f: 110, t: t + 0.44, a: 0.01, d: 0.6, peak: 0.25, bus });   // A2 under the home chord
+    },
+  };
+  // One low hit on death: A1 dropping to E1, with a short dark noise body.
+  RECIPES.deathHit = {
+    build(v, t) {
+      tone(v, { type: 'sine', f: 55, to: 41.2, t, a: 0.002, d: 0.2, peak: 0.6 });
+      tone(v, { type: 'triangle', f: 110, to: 82.41, t, a: 0.002, d: 0.09, peak: 0.2 });
+      noise(v, { type: 'lowpass', f: 500, t, a: 0.002, d: 0.07, peak: 0.3 });
+    },
+  };
 
   // Film sounds for the lesson trailers: air whoosh, rising swell, sub impact, soft UI tick.
   RECIPES.whoosh = {
@@ -454,6 +571,7 @@
 
   const audio = {
     names: NAMES,
+    eventNames: EVENT_NAMES,
 
     init() {
       try {
@@ -479,6 +597,7 @@
         pruneStale();
         if (active.size >= MAX_VOICES) return;                                           // voice cap: drop the new one
         lastPlayed[name] = now;
+        if (recipe.duck) audio.duck(recipe.duck);
         v = newVoice(gain * (recipe.ui ? UI_GAIN : 1), pitch);
         recipe.build(v, ctx.currentTime + LEAD);
       } catch (e) {
@@ -535,11 +654,19 @@
   };
 
   /* ---------------------------------------------------------------- adaptive music */
-  // A quiet two-voice loop that tightens as the Spend Forecast rises: tempo 92 -> 136 bpm, the lowpass opens, and
-  // above 75% a second, dissonant voice joins. Presentation only (wall clock); silent when muted or suspended.
-  const music = { on: false, timer: 0, step: 0, next: 0, intensity: 0, bus: null, filter: null };
-  const M_BASS = [45, 45, 52, 45, 48, 48, 43, 43];          // MIDI notes, A minor-ish
-  const M_LEAD = [69, 72, 76, 72, 74, 72, 71, 67];
+  // A quiet loop in A natural minor in three layers. Base (bass + lead) always plays while music is on; tempo 92 -> 136
+  // bpm and the lowpass opens as the Spend Forecast rises (setIntensity). Tension: an in-scale ostinato faded in by
+  // setTension(x) or by the Forecast above warnAt, whichever is higher. Lift: a bright arpeggio for 2 bars after lift().
+  // Presentation only (wall clock, Math.random-free); silent when muted or suspended.
+  const music = { on: false, timer: 0, step: 0, next: 0, intensity: 0, tension: 0, tensionTail: 0, lift: 0,
+    bus: null, filter: null, bass: null, tensionBus: null, liftBus: null, tensionLevel: -1 };
+  const M_BASS = [45, 45, 52, 45, 48, 48, 43, 43];          // MIDI notes, A natural minor: A2 A2 E3 A2 C3 C3 G2 G2
+  const M_LEAD = [69, 72, 76, 72, 74, 72, 71, 67];          // A4 C5 E5 C5 D5 C5 B4 G4
+  const LIFT_PATTERN = [36, 43, 48, 43];                    // root, fifth, octave, fifth, three octaves above the bass
+  const MUSIC_GAIN = 0.11;
+  const DUCK_LEVEL = 0.2;                                   // bass gain while ducked
+  const CUT_S = 0.04;                                       // cutMusic(): bus reaches 0 in 40 ms (brief: inside 50 ms)
+  const LIFT_STEPS = 16;                                    // 2 bars of eighth notes
   const midi = n => 440 * Math.pow(2, (n - 69) / 12);
 
   function musicBus() {
@@ -547,22 +674,46 @@
     music.filter = ctx.createBiquadFilter();
     music.filter.type = 'lowpass';
     music.bus = ctx.createGain();
-    music.bus.gain.value = 0.11;
+    music.bus.gain.value = MUSIC_GAIN;
+    music.bass = ctx.createGain();                          // bass only: duck() dips this
+    music.tensionBus = ctx.createGain();
+    music.tensionBus.gain.value = 0;
+    music.liftBus = ctx.createGain();                       // lift bypasses the lowpass so it reads bright
+    music.bass.connect(music.filter);
+    music.tensionBus.connect(music.filter);
     music.filter.connect(music.bus);
+    music.liftBus.connect(music.bus);
     music.bus.connect(master);
     return music.bus;
   }
 
-  function note(freq, t, dur, type, gain) {
+  function note(freq, t, dur, type, gain, dest) {
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.type = type;
     o.frequency.value = hz(freq);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(gain, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(Math.max(gain, 0.0002), t + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); g.connect(music.filter);
+    o.connect(g); g.connect(dest || music.filter);
     o.start(t); o.stop(t + dur + 0.02);
     o.onended = () => { try { o.disconnect(); g.disconnect(); } catch (e) { /* gone */ } };
+  }
+
+  // Tension layer target: the higher of setTension() and the Forecast above warnAt (full at panicAt).
+  function tensionTarget() {
+    const fc = (CS.CONFIG && CS.CONFIG.forecast) || {};
+    const warnAt = num(fc.warnAt, 75), panicAt = Math.max(warnAt + 1, num(fc.panicAt, 90));
+    const fromForecast = clamp((music.intensity * 100 - warnAt) / (panicAt - warnAt), 0, 1);
+    return Math.max(music.tension, fromForecast);
+  }
+
+  function applyTension() {
+    if (!ctx || !music.tensionBus) return;
+    const target = Math.round(tensionTarget() * 20) / 20;  // 5% steps: no automation spam from a per-frame caller
+    if (target === music.tensionLevel) return;
+    music.tensionLevel = target;
+    if (target > 0) music.tensionTail = 8;
+    try { music.tensionBus.gain.setTargetAtTime(target, ctx.currentTime, 0.25); } catch (e) { /* audio is optional */ }
   }
 
   function scheduleMusic() {
@@ -571,12 +722,22 @@
       const k = music.intensity;
       const stepDur = 60 / (92 + 44 * k) / 2;                // eighth notes
       music.filter.frequency.setTargetAtTime(500 + 2600 * k, ctx.currentTime, 0.3);
+      applyTension();
       if (music.next < ctx.currentTime) music.next = ctx.currentTime + 0.05;
       while (music.next < ctx.currentTime + 0.25) {
         const i = music.step % 8, t = music.next;
-        note(midi(M_BASS[i]), t, stepDur * 0.9, 'triangle', 0.5);
+        note(midi(M_BASS[i]), t, stepDur * 0.9, 'triangle', 0.5, music.bass);
         if (i % 2 === 0) note(midi(M_LEAD[(music.step >> 1) % 8]), t, stepDur * 1.6, 'sine', 0.18 + 0.12 * k);
-        if (k > 0.75 && i % 4 === 2) note(midi(M_LEAD[i] + 1), t, stepDur, 'square', 0.06);   // tension voice
+        if (music.tensionLevel > 0 || music.tensionTail > 0) {                         // tension layer (faded by its bus)
+          note(midi(M_BASS[i] + 12), t, stepDur * 0.45, 'square', 0.1, music.tensionBus);
+          if (i % 4 === 2) note(midi(77), t, stepDur * 1.2, 'sine', 0.12, music.tensionBus);   // F5 leaning on E
+          if (music.tensionLevel <= 0) music.tensionTail--;
+        }
+        if (music.lift > 0) {                                                           // lift layer, fades in its last bar
+          const fade = Math.min(1, music.lift / 8);
+          note(midi(M_BASS[i] + LIFT_PATTERN[music.step % 4]), t, stepDur * 0.8, 'triangle', 0.16 * fade, music.liftBus);
+          music.lift--;
+        }
         music.step++;
         music.next += stepDur;
       }
@@ -587,9 +748,56 @@
     music.on = !!on;
     clearInterval(music.timer);
     music.timer = 0;
-    if (music.on) music.timer = setInterval(scheduleMusic, 100);
+    music.lift = 0;
+    if (music.on) {
+      if (music.bus && ctx) {                                // undo a cutMusic()
+        try {
+          const g = music.bus.gain;
+          g.cancelScheduledValues(ctx.currentTime);
+          g.setTargetAtTime(MUSIC_GAIN, ctx.currentTime, 0.05);
+        } catch (e) { /* audio is optional */ }
+      }
+      music.timer = setInterval(scheduleMusic, 100);
+    }
   };
-  audio.setIntensity = function (x) { music.intensity = clamp(num(x, 0), 0, 1); };
+  audio.setIntensity = function (x) { music.intensity = clamp(num(x, 0), 0, 1); applyTension(); };
+
+  // Tension layer level 0..1 (near misses, danger ahead). Fades with a 250 ms time constant.
+  audio.setTension = function (x) {
+    try { music.tension = clamp(num(x, 0), 0, 1); applyTension(); } catch (e) { /* audio is optional */ }
+  };
+
+  // Lift layer for the next 2 bars (tail cut, boss hit). Calling again restarts the 2 bars.
+  audio.lift = function () { music.lift = LIFT_STEPS; };
+
+  // Dip the bass to DUCK_LEVEL for `ms` (default 100), then let it come back.
+  audio.duck = function (ms) {
+    try {
+      if (!ctx || !music.bass) return;
+      const t = ctx.currentTime, hold = clamp(num(ms, 100), 0, 2000) / 1000;
+      const g = music.bass.gain;
+      g.cancelScheduledValues(t);
+      g.setTargetAtTime(DUCK_LEVEL, t, 0.006);
+      g.setTargetAtTime(1, t + hold, 0.03);
+    } catch (e) { /* audio is optional */ }
+  };
+
+  // Death: every music layer goes to silence inside 50 ms and the loop stops until music(true).
+  audio.cutMusic = function () {
+    music.on = false;
+    clearInterval(music.timer);
+    music.timer = 0;
+    music.lift = 0;
+    try {
+      if (!ctx || !music.bus) return;
+      const t = ctx.currentTime, g = music.bus.gain;
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(g.value, t);
+      g.linearRampToValueAtTime(0, t + CUT_S);
+    } catch (e) { /* audio is optional */ }
+  };
+
+  audio._musicStats = () => ({ on: music.on, tension: tensionTarget(), lift: music.lift, built: !!music.bus });
 
   CS.audio = audio;
 })();
