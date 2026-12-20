@@ -657,15 +657,17 @@
       tip(item);
     });
     on('item:spike', ({ item }) => {
-      const big = !!C.items[item.kind].big;
-      CS.audio.play(big ? 'bigSpike' : 'spike');
+      const big = !!C.items[item.kind].big, dec = C.items[item.kind].decoy;
+      CS.audio.play(dec ? 'decoyWrong' : big ? 'bigSpike' : 'spike');
+      // Decoy: the chip flips to its red back, and the toast says why it was not a saving.
+      if (dec) { CS.renderBoard.ghost(item, 1); CS.toast.show('Not a saving: ' + CS.content.tip(item.kind), { kind: 'danger', glyph: '\u2715' }); }
       CS.effects.burst(item.col, item.row, color('--danger'), P.spike);
       CS.effects.flash('red');
       buzz(big ? [60, 40, 60] : 40);
       if (big) { CS.effects.hitStop(C.fx.hitStopBig); CS.effects.shake(...C.fx.shakeBig); }
       else CS.effects.shake(...C.fx.shakeSmall);
       CS.hud.pulse();
-      tip(item);
+      if (!dec) tip(item);
     });
     // Motion table (SPEC 6.5): a soft tick per spawn, pitched by kind (trail dots excepted: they come in bursts).
     on('item:spawn', ({ item }) => { const d = C.items[item.kind]; if (item.kind !== 'data_charge') CS.audio.play('spawn', { pitch: d.rare ? 1.5 : d.kind === 'green' || d.decoy ? 1 : 0.75 }); });
