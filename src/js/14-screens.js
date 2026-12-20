@@ -1652,16 +1652,19 @@
       panel.append(badges);
     }
     panel.append(checklistPanel(d));
-    panel.append(h('h3', 'label', 'What you learned · ' + L.learned.length + '/' + L.total + ' lessons'));
+    // The full lesson list folds away (native <details>): the checklist above is the takeaway, this is the detail.
+    const more = h('details', 'learn-more');
+    more.append(h('summary', 'label', 'What you learned · ' + L.learned.length + '/' + L.total + ' lessons'));
     const list = h('ul', 'learn-list');
     L.techniques.concat(L.traps).forEach(l => list.append(lessonRow(l)));
     if (!L.learned.length) list.append(h('li', 'learn-empty', 'Collect green items to learn how companies save money.'));
-    panel.append(list);
+    more.append(list);
     if (d.fact) {
       const f = h('p', 'learn-fact');
       add(f, h('strong', null, 'Did you know? '), document.createTextNode(d.fact));
-      panel.append(f);
+      more.append(f);
     }
+    panel.append(more);
     return panel;
   }
 
@@ -1683,7 +1686,9 @@
     groups.forEach(([name, pickFn]) => {
       const items = all.filter(pickFn);
       if (!items.length) return;
-      wrap.append(h('h4', 'guide-group', name));
+      // Each group folds (native <details>) instead of scrolling inside the scrolling card.
+      const grp = h('details', 'guide-fold');
+      grp.append(h('summary', 'guide-group', name + ' · ' + items.filter(l => learned[l.id]).length + '/' + items.length + ' met'));
       const ul = h('ul', 'learn-list');
       items.forEach(l => {
         const li = lessonRow(l);
@@ -1713,7 +1718,8 @@
         txt.append(tools, ans);
         ul.append(li);
       });
-      wrap.append(ul);
+      grp.append(ul);
+      wrap.append(grp);
     });
     return wrap;
   }
@@ -1818,8 +1824,6 @@
     return t;
   }
 
-  function footerQr(el) { const q = qrCard('Play again on your phone'); if (q) { q.classList.add('qr-end'); el.append(q); } }
-
   function footerSeed(seed) {
     return h('p', 'end-foot mono', 'seed ' + seed + ' · press C to copy');
   }
@@ -1836,12 +1840,16 @@
     add(tiles, statTile('Savings', usd(d.savingsUSD || 0)), statTile('Month reached', d.month || '—'),
       statTile('Peak Forecast', Math.round(d.peakForecast || 0) + '%'), statTile('WASTE share', Math.round(d.wastePct || 0) + '%'));
     const goalNote = h('p', 'end-foot mono', d.goalLine ? 'Goal when it ended: ' + d.goalLine : '');
-    const cols = h('div', 'cols');
-    cols.classList.add('cols-over');
-    add(cols, donutPanel(d), learnPanel(d));
+    // Three columns so the whole debrief fits one screen: the numbers | what to do Monday | CFO + leaderboard + QR.
+    const left = h('div', 'panel');
+    add(left, tiles, goalNote, donutPanel(d));
     rec.cfo = cfoBlock();
-    const cols2 = h('div', 'cols cols-cfo');
-    add(cols2, rec.cfo.el, lbPanel(rec, d));
+    const right = h('div', 'panel');
+    add(right, rec.cfo.el, lbPanel(rec, d));
+    const q = qrCard('Play again on your phone');
+    if (q) right.append(q);
+    const cols = h('div', 'cols cols-over');
+    add(cols, left, learnPanel(d), right);
     const actions = h('div', 'btn-row');
     add(actions,
       button('Play again', { primary: true, key: 'Enter', action: 'playAgain', autofocus: true }),
@@ -1855,9 +1863,8 @@
       add(tip, h('p', null, 'Next run: ' + d.deathTip.game));
       if (d.deathTip.trap) add(tip, h('p', null, 'Hit by ' + d.deathTip.trap + ' ' + d.deathTip.times + '×. In real life: ' + (d.deathTip.real || '')));
     }
-    add(card, banner, h('p', 'reason', d.reasonLine || ''), actions, tip, tiles, goalNote, cols, cols2, footerSeed(d.seed));   // Play again sits right under the cause of death
+    add(card, banner, h('p', 'reason', d.reasonLine || ''), actions, tip, cols, footerSeed(d.seed));   // Play again sits right under the cause of death
     body.append(card);
-    footerQr(body);
   };
 
   /* ---------------- VICTORY ---------------- */
@@ -1989,19 +1996,19 @@
       statTile('Worst month', A ? A.worst.month + ' ' + usd(A.worst.netUSD) : '—'));
     const chart = h('div', 'panel bars-panel');
     add(chart, h('h3', 'label', 'Net spend by month'), barChart(d));
-    const cols = h('div', 'cols cols-win');
-    add(cols, chart, learnPanel(d));
     rec.cfo = cfoBlock();
-    const cols2 = h('div', 'cols cols-cfo');
-    add(cols2, rec.cfo.el, lbPanel(rec, d));
+    const right = h('div', 'panel');
+    add(right, rec.cfo.el, lbPanel(rec, d));
+    const cols = h('div', 'cols cols-win');   // same three columns as Game Over, so it fits one screen
+    add(cols, chart, learnPanel(d), right);
     const actions = h('div', 'btn-row');
     add(actions,
+      button('Play again', { primary: true, key: 'Enter', action: 'playAgain', autofocus: true }),
       button('Download report', { key: 'D', action: 'download' }),
       button('Share', { action: 'share' }),
       button('What would I save?', { action: 'calc' }),
-      button('Play again', { primary: true, key: 'Enter', action: 'playAgain', autofocus: true }),
       button('Title', { key: 'Q', action: 'title' }));
-    add(card, head, tiles, cols, cols2, actions, footerSeed(d.seed));
+    add(card, head, tiles, cols, actions, footerSeed(d.seed));
     body.append(card);
   };
 

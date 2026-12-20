@@ -142,7 +142,7 @@
 
 /* ---------- Game over / Victory ---------- */
 .end-card { --card-w: 640px; gap: var(--s-3); }
-.win-card { --card-w: 880px; }
+.win-card { --card-w: 1160px; }
 .banner { font: 700 var(--fs-40)/var(--lh-display) var(--font-display); letter-spacing: -0.02em; }
 .banner.is-breach { color: var(--danger); }
 .banner.is-audit { color: var(--warn); }
@@ -158,9 +158,16 @@
 .tile-val { font-size: var(--fs-20); font-weight: 600; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile-label { font: 600 var(--fs-12)/var(--lh-display) var(--font-ui); text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-2); }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); align-items: start; }
-.cols-win { grid-template-columns: 440px 1fr; }
-.cols-over { grid-template-columns: 296px 1fr; }
-.cols-cfo { align-items: stretch; }
+.cols-win { grid-template-columns: 360px 1fr 280px; }
+.over-card { --card-w: 1160px; }
+.cols-over { grid-template-columns: 296px 1fr 280px; }
+.over-card .tiles { grid-template-columns: 1fr 1fr; }
+.over-card .qr-card { flex-direction: row; gap: 10px; }
+.over-card .qr-card svg { width: 72px; height: 72px; }
+@media (max-width: 1180px) {
+  .cols-over { grid-template-columns: 296px 1fr; } .cols-win { grid-template-columns: 360px 1fr; }
+  .cols-over > :last-child, .cols-win > :last-child { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr auto; align-items: start; gap: var(--s-4); }
+}
 
 .donut { position: relative; width: 160px; height: 160px; align-self: center; }
 .donut canvas { display: block; }
@@ -259,9 +266,14 @@
 .learn-empty { font-size: var(--fs-14); color: var(--text-2); }
 .learn-fact { margin: 0; font-size: var(--fs-14); color: var(--text-2); line-height: var(--lh-body); padding: 8px 10px; border: 1px solid var(--hair); border-radius: var(--r-chip); }
 .learn-fact strong { color: var(--warn); }
+.learn-more { display: flex; flex-direction: column; gap: 8px; }
+.learn-more summary { cursor: pointer; padding: 4px 0; }
+.learn-more summary:hover { color: var(--text-1); }
+.learn-more[open] summary { margin-bottom: 8px; }
+.end-card .learn-list { max-height: none; overflow: visible; }   /* no scroll box inside the scrolling card */
 .guide { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
-.guide .learn-list { max-height: 260px; }
-.guide-group { margin: 6px 0 0; font-size: var(--fs-12); letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
+.guide .learn-list { max-height: none; overflow: visible; margin-top: 8px; }
+.guide-group { cursor: pointer; padding: 6px 0; margin: 0; font-size: var(--fs-12); letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
 .guide-fact { font-style: normal; font-size: var(--fs-12); color: var(--text-3); }
 .guide .learn-item:not(.is-learned) { opacity: .72; }
 .guide .learn-item.is-learned strong::after { content: '  learned'; color: var(--ok); font-weight: 400; font-size: var(--fs-12); }
@@ -344,9 +356,7 @@
 .qr-card svg { width: 132px; height: 132px; display: block; border-radius: 4px; }
 .qr-cap { font-size: var(--fs-12); color: var(--text-2); text-align: center; max-width: 140px; }
 .qr-start { position: absolute; right: 24px; bottom: 56px; }
-.qr-end { position: fixed; right: 16px; bottom: 16px; }
-.qr-end svg { width: 96px; height: 96px; }
-@media (max-width: 760px), (pointer: coarse) { .qr-start, .qr-end { display: none; } }
+@media (max-width: 760px), (pointer: coarse) { .qr-start, .over-card .qr-card { display: none; } }
 /* ---- phones & tablets: portrait board (CS.chooseGrid), stacked overlays, swipe instead of keys ---- */
 html, body { overscroll-behavior: none; }
 #stage { touch-action: none; }
@@ -384,6 +394,8 @@ html, body { overscroll-behavior: none; }
   .scr-start .scr-dim { background: color-mix(in srgb, var(--bg-0) 82%, transparent); }
   .start-foot { position: relative !important; left: auto; right: auto; bottom: auto; margin-top: 16px; }
   .cols, .cols-win, .cols-over { grid-template-columns: 1fr !important; }
+  .cols-over > :last-child, .cols-win > :last-child { grid-template-columns: 1fr; }
+  .end-card { max-height: none; overflow: visible; }   /* the page (.scr-body) scrolls, not a box inside it */
   .tiles { grid-template-columns: repeat(2, 1fr) !important; }
   .scr-invoice .scr-body { --rc-w: calc(100vw - 16px); overflow-y: auto; padding: 8px; }
   .rc-wrap, .rc-slot, .rc-side, .rc-cfo { position: static !important; transform: none !important; width: auto !important; clip-path: none; margin: 0 auto 8px; }
