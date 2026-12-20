@@ -146,7 +146,7 @@
   const BEVEL_LIT_1 = 'rgba(255,255,255,0.10)', BEVEL_LIT_2 = 'rgba(255,255,255,0.04)';
   let sprCell = 0, sprDpr = 0, sprTheme = -1;
   let segH = 2, headH = 3, itemH = 2, itemLift = 1, cornerR = 4, dotPad = 3;
-  let segShadow = [], segSide = [], segTop = [], headBase = [], headBody = [], itemSpr = {}, itemShadow = null;
+  let segShadow = [], segSide = [], segTop = [], headBase = [], headBody = [], itemSpr = {};
   let bgSpr = null, gridSpr = null, dotSpr = null;
   let segCap = 0, segX = null, segY = null, segM = null;
 
@@ -159,7 +159,7 @@
     itemLift = Math.max(1, Math.round(cell * DEPTH.itemFloat));
     cornerR = Math.max(T.rSeg, Math.round(cell * DEPTH.cornerR));
     dotPad = DEPTH.parallaxPx;
-    segShadow = []; segSide = []; segTop = []; headBase = []; headBody = []; itemSpr = {}; itemShadow = null;
+    segShadow = []; segSide = []; segTop = []; headBase = []; headBody = []; itemSpr = {}; itemShadows = {}; chevronSpr = null;
     bgSpr = null; gridSpr = null; dotSpr = null;
   }
 
@@ -317,41 +317,105 @@
     return (headBody[key] = sp);
   }
 
-  /* ---- items: a hovering chip or block, plus one soft detached shadow ---- */
-  function itemShadowSprite() {
-    if (itemShadow) return itemShadow;
-    const sp = makeSprite(-2, -2, cell + 4, cell + 4), g = sp.g;
-    g.fillStyle = '#000';
-    for (let k = 0; k < 3; k++) {                // three stacked insets: soft edge, darker core
-      const ins = 2 + k * 1.5;
-      g.globalAlpha = 0.1;
-      g.beginPath(); rr4(g, ins, ins, cell - ins * 2, cell - ins * 2, T.rItem + 1, T.rItem + 1, T.rItem + 1, T.rItem + 1); g.fill();
+  /* ---- items: shape carries the meaning, colour confirms it (SPEC 6.3 silhouettes) ----
+     diamond  saving (and decoy: the same chip, its tell is a dashed --warn outline drawn per frame)
+     cut      tail cutter (deleteWaste): diamond with a scissor notch, brighter rim
+     block    waste: square block, striped --danger top
+     star     rare (aws_credits): --opus star, highlight sweep drawn per frame
+     big      gpu_cluster: 2x2 block on its own cell (the hitbox stays one cell) */
+  const IFX = FXC.items;
+  const DASH_DECOY = [3, 3], SWEEP_RGBA = 'rgba(255,255,255,0.5)';
+  let itemShadows = {};
+  function itemShapeOf(def) {
+    if (def.big) return 'big';
+    if (def.rare) return 'star';
+    if (def.kind === 'green' || def.decoy) return def.body && def.body.deleteWaste ? 'cut' : 'diamond';
+    return 'block';
+  }
+  // Item footprint in cell coordinates, scaled by s about the cell centre and moved by (dx, dy).
+  function itemPath(g, shape, s, dx, dy) {
+    const c = cell / 2, ox = c + dx, oy = c + dy;
+    if (shape === 'block') {
+      const h = (c - 3) * s, r = T.rItem * s;
+      rr4(g, ox - h, oy - h, h * 2, h * 2, r, r, r, r);
+      return;
     }
+    if (shape === 'big') {                       // four small blocks with a gap between them
+      const h = (c - 1) * s, gap = Math.max(1, cell * 0.06) * s, q = h - gap / 2, r = Math.max(1, T.rItem * 0.6) * s;
+      rr4(g, ox - h, oy - h, q, q, r, r, r, r); rr4(g, ox + gap / 2, oy - h, q, q, r, r, r, r);
+      rr4(g, ox - h, oy + gap / 2, q, q, r, r, r, r); rr4(g, ox + gap / 2, oy + gap / 2, q, q, r, r, r, r);
+      return;
+    }
+    if (shape === 'star') {
+      const R = (c - 0.5) * s, ri = R * 0.5;
+      g.moveTo(ox, oy - R);
+      for (let k = 1; k < 10; k++) {
+        const a = -Math.PI / 2 + k * Math.PI / 5, rad = k & 1 ? ri : R;
+        g.lineTo(ox + Math.cos(a) * rad, oy + Math.sin(a) * rad);
+      }
+      g.closePath();
+      return;
+    }
+    const R = (c - 1.5) * s;
+    g.moveTo(ox, oy - R);
+    if (shape === 'cut') {                       // V notch cut into the right corner, like open scissor blades
+      const t = R * 0.42;
+      g.lineTo(ox + R - t, oy - t); g.lineTo(ox + R - t * 1.55, oy); g.lineTo(ox + R - t, oy + t);
+    } else g.lineTo(ox + R, oy);
+    g.lineTo(ox, oy + R); g.lineTo(ox - R, oy);
+    g.closePath();
+  }
+  // Soft (hovering) and tight (settled) shadows per shape; the frame cross-fades them as the hover height drops.
+  function itemShadowSprite(shape, tight) {
+    const key = shape + (tight ? '1' : '0');
+    let sp = itemShadows[key];
+    if (sp) return sp;
+    sp = makeSprite(-4, -4, cell + 8, cell + 8);
+    const g = sp.g;
+    g.fillStyle = '#000';
+    if (tight) { g.globalAlpha = 0.32; g.beginPath(); itemPath(g, shape, 0.97, 0, 0); g.fill(); }
+    else for (let k = 0; k < 3; k++) { g.globalAlpha = 0.1; g.beginPath(); itemPath(g, shape, 1.04 - k * 0.1, 0, 0); g.fill(); }
     sp.g = null;
-    return (itemShadow = sp);
+    return (itemShadows[key] = sp);
   }
   function buildItem(def, service, conv) {
-    const sp = makeSprite(-3, -3, cell + itemH + 6, cell + itemH + 6), g = sp.g;
-    const green = def.kind === 'green' || def.decoy;
-    const ent = svcEntry(service);
-    const rimRGB = def.decoy ? parseColor(T.warn) : green ? ent.rgb : T.dangerRGB;
-    const faceRGB = green ? parseColor(T.bg3) : T.dangerRGB;
-    const ins = 3, r = T.rItem;
-    drawSides(g, 0, ins, r, itemH, css(darken(rimRGB, DEPTH.sideDark)));
-    g.beginPath(); cellShape(g, 0, ins, r, 0, 0, 0);
+    const shape = itemShapeOf(def);
+    const sp = makeSprite(-4, -4, cell + itemH + 8, cell + itemH + 8), g = sp.g;
+    const okRGB = parseColor(T.ok);
+    const faceRGB = shape === 'star' ? parseColor(T.opus) : shape === 'block' || shape === 'big' ? T.dangerRGB : okRGB;
+    const sideRGB = shape === 'block' || shape === 'big' ? darken(T.dangerRGB, DEPTH.wasteSideDark) : darken(faceRGB, DEPTH.sideDark);
+    g.fillStyle = css(sideRGB);                  // side faces: the footprint stacked 1..h px down and right
+    const hh = shape === 'big' ? Math.round(itemH * 1.5) : itemH;   // the cluster stands taller
+    for (let k = 1; k <= hh; k++) { g.beginPath(); itemPath(g, shape, 1, k, k); g.fill(); }
+    g.beginPath(); itemPath(g, shape, 1, 0, 0);
     g.fillStyle = css(faceRGB); g.fill();
-    if (green) {
-      g.beginPath(); rr4(g, ins + 1, ins + 1, cell - ins * 2 - 2, cell - ins * 2 - 2, r - 1, r - 1, r - 1, r - 1);
-      if (def.decoy) g.setLineDash([3, 2]);
-      g.strokeStyle = css(rimRGB); g.lineWidth = 2; g.stroke();
-      g.setLineDash(DASH_NONE);
+    g.save(); g.clip();
+    if (shape === 'block') {                     // hazard stripes on the top face
+      g.strokeStyle = css(darken(T.dangerRGB, 0.5)); g.globalAlpha = 0.55; g.lineWidth = 2;
+      g.beginPath();
+      for (let k = -cell; k < cell * 2; k += 6) { g.moveTo(k, cell + 2); g.lineTo(k + cell + 4, -2); }
+      g.stroke(); g.globalAlpha = 1;
+    } else if (shape === 'cut') {                // brighter rim
+      g.beginPath(); itemPath(g, shape, 1, 0, 0);
+      g.strokeStyle = css(mix(okRGB, WHITE, 0.7)); g.lineWidth = 3; g.stroke();
     }
-    drawHighlight(g, 0, ins, r, green ? 'rgba(255,255,255,0.22)' : css(mix(faceRGB, WHITE, 0.4)));
-    g.fillStyle = green ? css(rimRGB) : T.bg0;
-    g.font = F.item; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(def.glyph, cell / 2, cell / 2 + 1);
+    // 1 px highlight along the lit top-left edges
+    g.beginPath(); itemPath(g, shape, 1, 0, 0); itemPath(g, shape, 1, 1, 1);
+    g.fillStyle = css(mix(faceRGB, WHITE, 0.5)); g.fill('evenodd');
+    g.restore();
+    if (shape !== 'star' && shape !== 'big') {   // the star and the 2x2 cluster are their own glyphs
+      g.font = F.item; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = T.bg0;
+      g.fillText(def.glyph, cell / 2 - (shape === 'cut' ? cell * 0.07 : 0), cell / 2 + 1);
+    }
+    if ((shape === 'diamond' || shape === 'cut') && service && def.body && def.body.grow) {   // service it grows: corner pip
+      const ent = svcEntry(service), pr = Math.max(2, cell * 0.11);
+      g.beginPath(); g.arc(cell - pr - 1.5, pr + 1.5, pr, 0, TAU);
+      g.fillStyle = ent.color; g.fill();
+      g.strokeStyle = T.bg0; g.lineWidth = 1; g.stroke();
+    }
     if (conv) {                                  // thin gold outline for Architect conversions
-      g.beginPath(); rr4(g, ins - 1.5, ins - 1.5, cell - ins * 2 + 3, cell - ins * 2 + 3, r + 1, r + 1, r + 1, r + 1);
+      g.beginPath(); rr4(g, 1.5, 1.5, cell - 3, cell - 3, T.rItem + 1, T.rItem + 1, T.rItem + 1, T.rItem + 1);
       g.strokeStyle = T.opus; g.lineWidth = 1; g.stroke();
     }
     sp.g = null;
@@ -365,6 +429,25 @@
     if (!pair) pair = byKind[sk] = [null, null];
     const ci = item.convertedBy === 'opus' ? 1 : 0;
     return pair[ci] || (pair[ci] = buildItem(def, item.service, ci));
+  }
+  // GPU pre-spawn: a warning chevron band across the incoming block.
+  let chevronSpr = null;
+  function chevronSprite() {
+    if (chevronSpr) return chevronSpr;
+    const sp = makeSprite(0, 0, cell, cell), g = sp.g;
+    const bh = Math.max(6, Math.round(cell * 0.34)), y0 = Math.round((cell - bh) / 2);
+    g.beginPath(); itemPath(g, 'big', 1, 0, 0); g.clip();
+    g.fillStyle = T.warn; g.fillRect(0, y0, cell, bh);
+    g.fillStyle = T.bg0;
+    const step = Math.max(5, bh * 0.9);
+    for (let x = -step; x < cell + step; x += step) {
+      g.beginPath();
+      g.moveTo(x, y0); g.lineTo(x + step * 0.45, y0); g.lineTo(x + step * 0.9, y0 + bh / 2);
+      g.lineTo(x + step * 0.45, y0 + bh); g.lineTo(x, y0 + bh); g.lineTo(x + step * 0.45, y0 + bh / 2);
+      g.closePath(); g.fill();
+    }
+    sp.g = null;
+    return (chevronSpr = sp);
   }
 
   /* ---- background: radial lift, two-weight grid, parallax dots ---- */
@@ -734,13 +817,15 @@
     const px = boardX + Math.round(tc * cell), py = Math.round(tr * cell);
     const cx = px + cell / 2, cy = py + cell / 2;
 
-    if (item.state === 'warning') {              // GPU pre-spawn: ring only, no body
+    if (item.state === 'warning') {              // GPU pre-spawn: a ghost of the block under a chevron band, plus rings
+      ctx.globalAlpha = 0.35; blit(ctx, itemSprite(item, def), px, py);
+      ctx.globalAlpha = 0.9; blit(ctx, chevronSprite(), px, py);
+      ctx.globalAlpha = 1;
       if (RM) { ring(cx, cy, cell * 0.55, T.danger, 2, 0.5 + 0.4 * (0.5 + 0.5 * Math.sin(now / 1000 * TAU))); return; }
       for (let k = 0; k < 2; k++) {
         const ph = ((now + k * 350) % 700) / 700;
         ring(cx, cy, cell * (0.2 + 0.5 * ph), T.danger, 2, 0.9 * (1 - ph));
       }
-      ring(cx, cy, cell * 0.14, T.danger, 2, 0.9);
       return;
     }
 
@@ -755,14 +840,42 @@
     }
 
     // Hovering piece: the top face stays on its cell, the soft shadow is detached by the hover height. In the last
-    // blinkMs the hover height drops to zero so the piece visibly settles before it disappears.
+    // blinkMs the hover height drops to zero and the soft shadow cross-fades to a tight contact shadow, so the piece
+    // visibly settles before it disappears.
+    const shape = itemShapeOf(def), spr = itemSprite(item, def);
     let lift = itemLift, bob = 0;
     if (item.state === 'blinking') lift *= U.clamp((item.lifeMs || 0) / CONFIG.spawn.blinkMs, 0, 1);
     else if (!RM) bob = DEPTH.bobPx * (0.5 - 0.5 * Math.cos((now + item.id * 397) / DEPTH.bobMs * TAU));
+    const hover = lift / itemLift;
     const sh = (itemH + lift) * 2 + bob;
+    if (hover > 0.01) { ctx.globalAlpha = vis * hover; blit(ctx, itemShadowSprite(shape, false), px + sh, py + sh); }
+    if (hover < 0.99) { ctx.globalAlpha = vis * (1 - hover); blit(ctx, itemShadowSprite(shape, true), px + sh, py + sh); }
+    const y = py - bob;
+    if (item.mover) {                            // movers leave three fading ghost copies behind them
+      const step = -item.mover.dx * cell * IFX.ghostStepCell;
+      for (let k = IFX.ghosts; k >= 1; k--) {
+        ctx.globalAlpha = vis * IFX.ghostAlpha * (1 - (k - 1) / IFX.ghosts);
+        blit(ctx, spr, px + Math.round(step * k), y);
+      }
+    }
     ctx.globalAlpha = vis;
-    blit(ctx, itemShadowSprite(), px + sh, py + sh);
-    blit(ctx, itemSprite(item, def), px, py - bob);
+    blit(ctx, spr, px, y);
+    if (def.decoy) {                             // the decoy's tell: a dashed --warn outline that marches
+      const s = (cell / 2 + 1) / (cell / 2 - 1.5);
+      ctx.beginPath(); itemPath(ctx, 'diamond', s, px, y);
+      ctx.strokeStyle = T.bg0; ctx.lineWidth = 4; ctx.stroke();
+      ctx.setLineDash(DASH_DECOY);
+      ctx.lineDashOffset = RM ? 0 : -((now % IFX.decoyMarchMs) / IFX.decoyMarchMs) * 6;
+      ctx.strokeStyle = T.warn; ctx.lineWidth = 2; ctx.stroke();
+      ctx.setLineDash(DASH_NONE); ctx.lineDashOffset = 0;
+    } else if (shape === 'star' && !RM) {        // rotating highlight sweep across the star
+      const a = (now % IFX.sweepMs) / IFX.sweepMs * TAU, ux = Math.cos(a) * cell, uy = Math.sin(a) * cell;
+      ctx.save();
+      ctx.beginPath(); itemPath(ctx, 'star', 1, px, y); ctx.clip();
+      ctx.beginPath(); ctx.moveTo(cx - ux, cy - bob - uy); ctx.lineTo(cx + ux, cy - bob + uy);
+      ctx.strokeStyle = SWEEP_RGBA; ctx.lineWidth = Math.max(2, cell * 0.16); ctx.stroke();
+      ctx.restore();
+    }
     ctx.globalAlpha = 1;
   }
 

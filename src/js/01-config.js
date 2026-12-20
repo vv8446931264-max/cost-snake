@@ -164,6 +164,8 @@
           // board depth (SPEC 6.3): extrusion heights as fractions of a cell; light from the top left
           depth: { seg: 0.14, head: 0.22, item: 0.10, itemFloat: 0.06, bobPx: 2, bobMs: 1600, parallaxPx: 3,
                    sideDark: 0.35, wasteSideDark: 0.45, shadowAlpha: 0.35, cornerR: 0.3, majorEvery: 4 },
+          // item silhouettes (SPEC 6.3): decoy outline march, rare-item highlight sweep, mover ghost trail
+          items: { decoyMarchMs: 1200, sweepMs: 2400, ghosts: 3, ghostStepCell: 0.3, ghostAlpha: 0.34 },
           particles: { collect: 12, spike: 18, cleanup: 30, writeoff: 6, architect: 40, bossDefeat: 120, victory: 300 },
           ceilingWarnEveryMs: { warn: 1200, panic: 600 } },
 
