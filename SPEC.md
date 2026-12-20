@@ -388,8 +388,11 @@ Service identity is never color alone: segments carry the glyph at 40% opacity, 
 
 ### 6.3 Drawing rules
 
-- Segments: rounded squares inset 2 px per side, radius 2 px, service color; head 1 px larger with a brighter fill and a direction notch; WASTE segments at 55% color plus a 2 px diagonal stripe in `rgba(255,59,92,0.55)` every 6 px.
-- Items: rounded squares inset 3 px; greens have a service-color border and glyph with a 1.2 s breathing scale 0.96–1.04; reds have a `--danger` fill at 85% with a dark glyph and a 1 s opacity pulse; blinking in the last 3 s of life at 4 Hz.
+- Depth (`CONFIG.fx.depth`): one light from the top left. Every piece keeps its top face on its grid cell; side faces (bottom and right, the face color darkened 35%) and a contact shadow `rgba(0,0,0,0.35)` offset by the height spill down and right. Heights as a fraction of the cell: body 0.14, head 0.22, item 0.10 floating 0.06 above the board. All pieces are cached sprites (offscreen canvases keyed by kind, service, state and cell size, rebuilt on resize and palette change); the frame only blits them. No `shadowBlur` on the board.
+- Board background: `--bg-0` with a radial lift to `--bg-1` behind the center; minor grid at half the `--grid` alpha, major lines every 4 cells at `--grid` (cached, glide one major period during the month scroll); a 2 px inner bevel lit top left; a faint dot layer at cell centers that shifts at most 3 px opposite the head (still under reduced motion).
+- Segments: adjacent segments share one continuous top face; corners are rounded (0.3 cell) only on the outside of a turn; 1 px top-left highlight; service glyph at 40%. WASTE segments: 55% color plus a 2 px diagonal stripe in `rgba(255,59,92,0.55)` every 6 px on the top face, side faces in `--danger` darkened 45%. Death desaturation cross-fades each piece to its grey sprite.
+- Head: `--head` top face, a direction notch and two eye marks facing the direction of travel, a soft halo in the `glowFor()` color.
+- Items: rounded squares inset 3 px, hovering with a detached soft shadow and a 2 px bob on a 1.6 s cycle (none under reduced motion); greens have a dark face with a service-color rim and glyph; reds have a `--danger` face with a dark glyph; in the last 3 s of life the hover height drops to zero while the item blinks at 4 Hz.
 - Satellites orbit at 0.9 rev/s (Sonnet) and 0.6 rev/s (Opus) with a 2 px trail of 6 ghost positions.
 - Draw order per frame: over-budget hatch → pressure band → items → boss → trail charges → snake tail-to-head → satellites → particles → ceiling line → flashes.
 - Device pixel ratio capped at 2; canvases sized in device pixels, styled in CSS pixels; integer cell origins to keep edges crisp.
@@ -681,7 +684,7 @@ Segment tweening: each segment draws at `lerp(prev, current, easeOutQuad(alpha))
 
 ### 11.7 Rendering
 
-Two canvases inside a frame element that is sized by `resize()`: the chart canvas is redrawn only on month change and resize; the game canvas every frame. HUD and all screens are DOM. Letterbox math: `cell = floor(min(W / 32, H / 20))`, board `32×cell` by `20×cell`, centered; the frame adds 44 px on the left for dollar labels and 28 px below for month labels at 1080p (36/22 at 768p). Glows use `shadowBlur` only on the four allowed elements; everything else draws without shadows.
+Two canvases inside a frame element that is sized by `resize()`: the chart canvas is redrawn only on month change and resize; the game canvas every frame. HUD and all screens are DOM. Letterbox math: `cell = floor(min(W / 32, H / 20))`, board `32×cell` by `20×cell`, centered; the frame adds 44 px on the left for dollar labels and 28 px below for month labels at 1080p (36/22 at 768p). The board background (radial lift and grid) is cached on an offscreen canvas and rebuilt only on resize or palette change. Board pieces are cached sprites; the board uses no `shadowBlur`.
 
 ### 11.9 RNG, persistence, robustness, debug
 

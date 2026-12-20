@@ -26,13 +26,12 @@
   let cell = GRID.minCellPx, labelL = GRID.labelLeft.large, labelB = GRID.labelBottom.large;
   let boardX = labelL, boardW = COLS * cell, boardH = ROWS * cell, frameW = labelL + boardW, frameH = boardH + labelB;
   let RM = false;                        // reduced motion, sampled once per frame
-  let baseAlpha = 1;                     // multiplier used by attract mode
   let tc = 0, tr = 0;                    // scratch: tweened cell position returned by the *Pos helpers
   let headCx = 0, headCy = 0, hasHead = false;
   let frameNo = 0, lastFrameAt = 0, tickMs = 150;
   let lineRowF = 0, lineInit = false, lineState = null;     // smoothed (presentation-only) ceiling row
-  let chartMonth = -1, chartState = null, chartLedgerLen = -1, trans = null, prevScreen = '';
-  let hatchPat = null, stripePat = null, patDpr = 0;
+  let chartTheme = -1, chartMonth = -1, chartState = null, chartLedgerLen = -1, trans = null, prevScreen = '';
+  let hatchPat = null, patDpr = 0;
   let pressureGrad = null, pressureKey = -1;
   let animState = null;
   const itemAnim = new Map();
@@ -77,27 +76,30 @@
     T.rSeg = parseFloat(v('--r-seg')) || 2;
     T.rItem = parseFloat(v('--r-chip')) || 4;
     T.dangerRGB = parseColor(T.danger);
+    T.head = v('--head') || '#ffc478';
     T.svc = {};
-    for (const id of CONFIG.serviceOrder) {
+    CONFIG.serviceOrder.forEach((id, idx) => {
       const s = U.svc(id);
       const rgb = parseColor(s.color);
-      T.svc[id] = { color: s.color, glyph: s.glyph, rgb, luma: 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2] };
-    }
+      T.svc[id] = { idx, color: s.color, glyph: s.glyph, rgb, luma: 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2] };
+    });
     try { noGlow = !!(window.matchMedia && window.matchMedia('(prefers-contrast: more)').matches); } catch (e) { noGlow = false; }
     tokensReady = true;
     T._v = CS.util.themeVersion;
   }
   function svcEntry(id) { return T.svc[id] || T.svc[CONFIG.snake.startService]; }
-  function desat(ent, d) {   // d: 0 = full colour, 1 = grey
-    const r = ent.rgb, l = ent.luma;
-    return 'rgb(' + Math.round(r[0] + (l - r[0]) * d) + ',' + Math.round(r[1] + (l - r[1]) * d) + ',' + Math.round(r[2] + (l - r[2]) * d) + ')';
-  }
 
   function computeFonts() {
     F.seg = Math.max(12, Math.round(cell * 0.46)) + 'px ' + T.mono;
     F.item = Math.max(12, Math.round(cell * 0.5)) + 'px ' + T.mono;
     F.label = '12px ' + T.mono;
     F.labelBold = '700 12px ' + T.mono;
+    F.bannerBody = '16px ' + T.ui; F.banner40 = '700 40px ' + T.display;
+    F.bannerPx = -1; F.bannerTitle = ''; F.bannerLS = '0px';
+  }
+  function bannerFont(px) {                      // cached per size: no new strings while a banner is up
+    if (F.bannerPx !== px) { F.bannerPx = px; F.bannerTitle = '700 ' + px + 'px ' + T.display; F.bannerLS = (-0.02 * px) + 'px'; }
+    return F.bannerTitle;
   }
 
   /* ---------------- small drawing helpers ---------------- */
@@ -132,11 +134,320 @@
     return pat;
   }
   function hatchPattern() { if (!hatchPat) hatchPat = makeDiagPattern(8, T.hatch, 1.5); return hatchPat; }
-  function stripePattern() { if (!stripePat) stripePat = makeDiagPattern(6, T.stripe, 2); return stripePat; }
+
+  /* ---------------- depth: background and cached sprites (SPEC 6.3) ----------------
+     One light from the top left. Every piece keeps its top face exactly on its grid cell; its side faces and its
+     shadow spill down and right. Sprites are built once per (cell size, dpr, palette) and the frame only blits them. */
+  const DEPTH = FXC.depth;
+  const CONN_U = 1, CONN_R = 2, CONN_D = 4, CONN_L = 8;
+  const DIR_IDX = { up: 0, right: 1, down: 2, left: 3 };
+  const DIR_LIST = ['up', 'right', 'down', 'left'];
+  const BEVEL_DARK_1 = 'rgba(0,0,0,0.5)', BEVEL_DARK_2 = 'rgba(0,0,0,0.22)';
+  const BEVEL_LIT_1 = 'rgba(255,255,255,0.10)', BEVEL_LIT_2 = 'rgba(255,255,255,0.04)';
+  let sprCell = 0, sprDpr = 0, sprTheme = -1;
+  let segH = 2, headH = 3, itemH = 2, itemLift = 1, cornerR = 4, dotPad = 3;
+  let segShadow = [], segSide = [], segTop = [], headBase = [], headBody = [], itemSpr = {}, itemShadow = null;
+  let bgSpr = null, gridSpr = null, dotSpr = null;
+  let segCap = 0, segX = null, segY = null, segM = null;
+
+  function ensureSprites() {
+    if (sprCell === cell && sprDpr === dpr && sprTheme === T._v) return;
+    sprCell = cell; sprDpr = dpr; sprTheme = T._v;
+    segH = Math.max(2, Math.round(cell * DEPTH.seg));
+    headH = Math.max(3, Math.round(cell * DEPTH.head));
+    itemH = Math.max(2, Math.round(cell * DEPTH.item));
+    itemLift = Math.max(1, Math.round(cell * DEPTH.itemFloat));
+    cornerR = Math.max(T.rSeg, Math.round(cell * DEPTH.cornerR));
+    dotPad = DEPTH.parallaxPx;
+    segShadow = []; segSide = []; segTop = []; headBase = []; headBody = []; itemSpr = {}; itemShadow = null;
+    bgSpr = null; gridSpr = null; dotSpr = null;
+  }
+
+  // An offscreen canvas at device resolution whose origin sits at (ox, oy) relative to the cell's top-left corner.
+  function makeSprite(ox, oy, w, h) {
+    const c = document.createElement('canvas');
+    const pw = Math.max(1, Math.ceil(w * dpr)), ph = Math.max(1, Math.ceil(h * dpr));
+    c.width = pw; c.height = ph;
+    const g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, -ox * dpr, -oy * dpr);
+    return { cv: c, g, ox, oy, w: pw / dpr, h: ph / dpr };
+  }
+  function blit(ctx, sp, x, y) { ctx.drawImage(sp.cv, x + sp.ox, y + sp.oy, sp.w, sp.h); }
+
+  function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, 1]; }
+  function darken(rgb, f) { return [rgb[0] * (1 - f), rgb[1] * (1 - f), rgb[2] * (1 - f), 1]; }
+  function grey(rgb) { const l = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]; return [l, l, l, 1]; }
+  function css(rgb) { return rgbaStr(rgb, rgb[3] == null ? 1 : rgb[3]); }
+  const WHITE = [255, 255, 255, 1];
+
+  // Rounded rectangle with a radius per corner (tl, tr, br, bl).
+  function rr4(g, x, y, w, h, a, b, c, d) {
+    g.moveTo(x + a, y);
+    g.arcTo(x + w, y, x + w, y + h, b);
+    g.arcTo(x + w, y + h, x, y + h, c);
+    g.arcTo(x, y + h, x, y, d);
+    g.arcTo(x, y, x + w, y, a);
+    g.closePath();
+  }
+  // A piece's footprint in its cell. Connected sides run to the cell edge (plus ext) so neighbours share one face;
+  // a corner is rounded only when neither of its sides is connected, i.e. on the outside of a turn.
+  function cellShape(g, mask, ins, r, ext, dx, dy) {
+    const x0 = (mask & CONN_L ? -ext : ins) + dx, y0 = (mask & CONN_U ? -ext : ins) + dy;
+    const x1 = (mask & CONN_R ? cell + ext : cell - ins) + dx, y1 = (mask & CONN_D ? cell + ext : cell - ins) + dy;
+    rr4(g, x0, y0, x1 - x0, y1 - y0,
+      mask & (CONN_U | CONN_L) ? 0 : r, mask & (CONN_U | CONN_R) ? 0 : r,
+      mask & (CONN_D | CONN_R) ? 0 : r, mask & (CONN_D | CONN_L) ? 0 : r);
+  }
+  // Side faces: the footprint stacked 1..h px down and right.
+  function drawSides(g, mask, ins, r, h, color) {
+    g.fillStyle = color;
+    for (let k = 1; k <= h; k++) { g.beginPath(); cellShape(g, mask, ins, r, 1, k, k); g.fill(); }
+  }
+  // 1 px highlight along the lit (top and left) edges of the top face; none along connected sides, so no seams.
+  function drawHighlight(g, mask, ins, r, color) {
+    g.save();
+    g.beginPath(); cellShape(g, mask, ins, r, 1, 0, 0); g.clip();
+    g.beginPath(); cellShape(g, mask, ins, r, 1, 0, 0); cellShape(g, mask, ins, r, 3, 1, 1);
+    g.fillStyle = color; g.fill('evenodd');
+    g.restore();
+  }
+
+  /* ---- snake body: shadow, side and top sprites per connection mask ---- */
+  function shadowSprite(mask) {
+    let sp = segShadow[mask];
+    if (sp) return sp;
+    sp = makeSprite(-2, -2, cell + segH * 2 + 4, cell + segH * 2 + 4);
+    const g = sp.g;
+    g.beginPath(); cellShape(g, mask, 2, cornerR, 0, segH * 2, segH * 2);
+    g.fillStyle = 'rgba(0,0,0,' + DEPTH.shadowAlpha + ')'; g.fill();
+    sp.g = null;
+    return (segShadow[mask] = sp);
+  }
+  function segKey(ent, waste, gr, mask) { return ((ent.idx * 2 + (waste ? 1 : 0)) * 2 + gr) * 16 + mask; }
+  function sideSprite(ent, waste, gr, mask) {
+    const key = segKey(ent, waste, gr, mask);
+    let sp = segSide[key];
+    if (sp) return sp;
+    sp = makeSprite(-2, -2, cell + segH + 4, cell + segH + 4);
+    let rgb = waste ? darken(T.dangerRGB, DEPTH.wasteSideDark) : darken(ent.rgb, DEPTH.sideDark);
+    if (gr) rgb = grey(rgb);
+    drawSides(sp.g, mask, 2, cornerR, segH, css(rgb));
+    sp.g = null;
+    return (segSide[key] = sp);
+  }
+  function topSprite(ent, waste, gr, mask) {
+    const key = segKey(ent, waste, gr, mask);
+    let sp = segTop[key];
+    if (sp) return sp;
+    sp = makeSprite(-2, -2, cell + 4, cell + 4);
+    const g = sp.g;
+    let rgb = waste ? mix(ent.rgb, parseColor(T.bg1), 0.45) : ent.rgb;   // WASTE: 55% colour, as before
+    if (gr) rgb = grey(rgb);
+    g.beginPath(); cellShape(g, mask, 2, cornerR, 1, 0, 0);
+    g.fillStyle = css(rgb); g.fill();
+    if (waste) {                                 // the existing 2 px hazard stripes every 6 px, on the top face
+      g.save(); g.clip();
+      g.strokeStyle = gr ? css(grey(parseColor(T.stripe))) : T.stripe; g.lineWidth = 2;
+      g.beginPath();
+      for (let k = -cell - 6; k < cell * 2 + 6; k += 6) { g.moveTo(k, cell + 2); g.lineTo(k + cell + 4, -2); }
+      g.stroke();
+      g.restore();
+    }
+    drawHighlight(g, mask, 2, cornerR, css(mix(rgb, WHITE, 0.38)));
+    g.globalAlpha = 0.4;                         // service glyph at 40% opacity
+    g.fillStyle = T.bg0; g.font = F.seg; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(ent.glyph, cell / 2, cell / 2 + 1);
+    sp.g = null;
+    return (segTop[key] = sp);
+  }
+
+  /* ---- head: glow + shadow sprite per glow colour, body sprite per direction ---- */
+  function glowIdx(forecast) {                   // sprite index of glowFor()'s colour
+    const c = glowFor(forecast);
+    return c === T.danger ? 3 : c === T.warn ? 2 : 1;
+  }
+  function headBaseSprite(gi) {
+    let sp = headBase[gi];
+    if (sp) return sp;
+    sp = makeSprite(-6, -6, cell + headH * 2 + 12, cell + headH * 2 + 12);
+    const g = sp.g;
+    if (gi && !noGlow) {                          // soft halo in the glowFor() colour (no shadowBlur)
+      g.fillStyle = gi === 3 ? T.danger : gi === 2 ? T.warn : T.ok;
+      for (let k = 0; k < 3; k++) {
+        const grow = 5 - k * 2;
+        g.globalAlpha = 0.11;
+        g.beginPath(); rr4(g, -grow, -grow, cell + grow * 2, cell + grow * 2, cornerR + grow, cornerR + grow, cornerR + grow, cornerR + grow); g.fill();
+      }
+      g.globalAlpha = 1;
+    }
+    g.beginPath(); cellShape(g, 0, 1, cornerR, 0, headH * 2, headH * 2);
+    g.fillStyle = 'rgba(0,0,0,' + DEPTH.shadowAlpha + ')'; g.fill();
+    sp.g = null;
+    return (headBase[gi] = sp);
+  }
+  function headBodySprite(di, gr) {
+    const key = di * 2 + gr;
+    let sp = headBody[key];
+    if (sp) return sp;
+    sp = makeSprite(-2, -2, cell + headH + 4, cell + headH + 4);
+    const g = sp.g, base = parseColor(T.head);
+    const top = gr ? grey(base) : base;
+    drawSides(g, 0, 1, cornerR, headH, css(darken(top, DEPTH.sideDark)));
+    g.beginPath(); cellShape(g, 0, 1, cornerR, 1, 0, 0);
+    g.fillStyle = css(top); g.fill();
+    drawHighlight(g, 0, 1, cornerR, css(mix(top, WHITE, 0.45)));
+    // the existing direction notch
+    const dir = DIR_LIST[di], v = DIRS[dir];
+    const cx = cell / 2, cy = cell / 2, half = (cell - 2) / 2, w = cell * 0.17;
+    const tipX = cx + v[0] * (half - 2.5), tipY = cy + v[1] * (half - 2.5);
+    const bX = cx + v[0] * half * 0.38, bY = cy + v[1] * half * 0.38;
+    g.beginPath(); g.moveTo(tipX, tipY); g.lineTo(bX - v[1] * w, bY + v[0] * w); g.lineTo(bX + v[1] * w, bY - v[0] * w); g.closePath();
+    g.globalAlpha = 0.75; g.fillStyle = T.bg0; g.fill();
+    // two eye marks either side of the notch, pupils looking the way the head travels
+    const er = Math.max(1.5, cell * 0.085);
+    for (let s = -1; s <= 1; s += 2) {
+      const ex = cx + v[0] * half * 0.12 - v[1] * half * 0.5 * s, ey = cy + v[1] * half * 0.12 + v[0] * half * 0.5 * s;
+      g.globalAlpha = 0.9; g.fillStyle = T.bg0;
+      g.beginPath(); g.arc(ex, ey, er, 0, TAU); g.fill();
+      g.globalAlpha = 0.85; g.fillStyle = '#fff';
+      g.beginPath(); g.arc(ex + v[0] * er * 0.4 - er * 0.15, ey + v[1] * er * 0.4 - er * 0.15, Math.max(0.7, er * 0.38), 0, TAU); g.fill();
+    }
+    g.globalAlpha = 1;
+    sp.g = null;
+    return (headBody[key] = sp);
+  }
+
+  /* ---- items: a hovering chip or block, plus one soft detached shadow ---- */
+  function itemShadowSprite() {
+    if (itemShadow) return itemShadow;
+    const sp = makeSprite(-2, -2, cell + 4, cell + 4), g = sp.g;
+    g.fillStyle = '#000';
+    for (let k = 0; k < 3; k++) {                // three stacked insets: soft edge, darker core
+      const ins = 2 + k * 1.5;
+      g.globalAlpha = 0.1;
+      g.beginPath(); rr4(g, ins, ins, cell - ins * 2, cell - ins * 2, T.rItem + 1, T.rItem + 1, T.rItem + 1, T.rItem + 1); g.fill();
+    }
+    sp.g = null;
+    return (itemShadow = sp);
+  }
+  function buildItem(def, service, conv) {
+    const sp = makeSprite(-3, -3, cell + itemH + 6, cell + itemH + 6), g = sp.g;
+    const green = def.kind === 'green' || def.decoy;
+    const ent = svcEntry(service);
+    const rimRGB = def.decoy ? parseColor(T.warn) : green ? ent.rgb : T.dangerRGB;
+    const faceRGB = green ? parseColor(T.bg3) : T.dangerRGB;
+    const ins = 3, r = T.rItem;
+    drawSides(g, 0, ins, r, itemH, css(darken(rimRGB, DEPTH.sideDark)));
+    g.beginPath(); cellShape(g, 0, ins, r, 0, 0, 0);
+    g.fillStyle = css(faceRGB); g.fill();
+    if (green) {
+      g.beginPath(); rr4(g, ins + 1, ins + 1, cell - ins * 2 - 2, cell - ins * 2 - 2, r - 1, r - 1, r - 1, r - 1);
+      if (def.decoy) g.setLineDash([3, 2]);
+      g.strokeStyle = css(rimRGB); g.lineWidth = 2; g.stroke();
+      g.setLineDash(DASH_NONE);
+    }
+    drawHighlight(g, 0, ins, r, green ? 'rgba(255,255,255,0.22)' : css(mix(faceRGB, WHITE, 0.4)));
+    g.fillStyle = green ? css(rimRGB) : T.bg0;
+    g.font = F.item; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(def.glyph, cell / 2, cell / 2 + 1);
+    if (conv) {                                  // thin gold outline for Architect conversions
+      g.beginPath(); rr4(g, ins - 1.5, ins - 1.5, cell - ins * 2 + 3, cell - ins * 2 + 3, r + 1, r + 1, r + 1, r + 1);
+      g.strokeStyle = T.opus; g.lineWidth = 1; g.stroke();
+    }
+    sp.g = null;
+    return sp;
+  }
+  function itemSprite(item, def) {
+    let byKind = itemSpr[item.kind];
+    if (!byKind) byKind = itemSpr[item.kind] = {};
+    const sk = item.service || '-';
+    let pair = byKind[sk];
+    if (!pair) pair = byKind[sk] = [null, null];
+    const ci = item.convertedBy === 'opus' ? 1 : 0;
+    return pair[ci] || (pair[ci] = buildItem(def, item.service, ci));
+  }
+
+  /* ---- background: radial lift, two-weight grid, parallax dots ---- */
+  function bgSprite() {
+    if (bgSpr) return bgSpr;
+    const sp = makeSprite(0, 0, boardW, boardH), g = sp.g;
+    g.fillStyle = T.bg0; g.fillRect(0, 0, boardW, boardH);
+    const cx = boardW / 2, cy = boardH / 2;
+    const grad = g.createRadialGradient(cx, cy, 0, cx, cy, Math.hypot(cx, cy));
+    grad.addColorStop(0, T.bg1); grad.addColorStop(0.5, T.bg1); grad.addColorStop(1, T.bg0);
+    g.fillStyle = grad; g.fillRect(0, 0, boardW, boardH);
+    sp.g = null;
+    return (bgSpr = sp);
+  }
+  // Wider than the board by one major period, so the month scroll can glide it left and wrap seamlessly.
+  function gridSprite() {
+    if (gridSpr) return gridSpr;
+    const every = DEPTH.majorEvery, w = boardW + every * cell;
+    const sp = makeSprite(0, 0, w, boardH), g = sp.g;
+    const gc = parseColor(T.grid);
+    g.lineWidth = 1;
+    for (let pass = 0; pass < 2; pass++) {       // minor lines at half the --grid alpha, then majors every 4 cells at --grid
+      g.strokeStyle = pass ? T.grid : rgbaStr(gc, gc[3] / 2);
+      g.beginPath();
+      for (let k = 0; k <= ROWS; k++) {
+        if ((k % every === 0) !== !!pass) continue;
+        const y = Math.min(k * cell, boardH - 1) + 0.5;
+        g.moveTo(0, y); g.lineTo(w, y);
+      }
+      for (let k = 0; k * cell <= w; k++) {
+        if ((k % every === 0) !== !!pass) continue;
+        const x = k * cell + 0.5;
+        g.moveTo(x, 0); g.lineTo(x, boardH);
+      }
+      g.stroke();
+    }
+    sp.g = null;
+    return (gridSpr = sp);
+  }
+  function dotSprite() {
+    if (dotSpr) return dotSpr;
+    const P = dotPad;
+    const sp = makeSprite(0, 0, boardW + P * 2, boardH + P * 2), g = sp.g;
+    g.fillStyle = T.text1; g.globalAlpha = 0.07;
+    const rad = Math.max(0.6, cell * 0.035);
+    g.beginPath();
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      const x = P + (c + 0.5) * cell, y = P + (r + 0.5) * cell;
+      g.moveTo(x + rad, y); g.arc(x, y, rad, 0, TAU);
+    }
+    g.fill();
+    sp.g = null;
+    return (dotSpr = sp);
+  }
+  // Fainter dot layer between the grid lines; shifts at most parallaxPx opposite the head. Still under reduced motion.
+  function drawDots() {
+    const P = dotPad;
+    let ox = 0, oy = 0;
+    if (hasHead && !RM) {
+      ox = -U.clamp((headCx - boardX - boardW / 2) / (boardW / 2), -1, 1) * P;
+      oy = -U.clamp((headCy - boardH / 2) / (boardH / 2), -1, 1) * P;
+    }
+    // blitted 1:1 at whole device pixels, so the copy never resamples (cheap even on a software rasteriser)
+    const sp = dotSprite();
+    gctx.setTransform(1, 0, 0, 1, 0, 0);
+    gctx.drawImage(sp.cv, Math.round((boardX - P + ox) * sx), Math.round((-P + oy) * sy));
+    gctx.setTransform(sx, 0, 0, sy, 0, 0);
+  }
+  // The board edge as a 2 px inner bevel lit from the top left: the playfield reads as a recessed tray.
+  function drawBevel() {
+    const ctx = gctx, x = boardX, w = boardW, h = boardH;
+    ctx.fillStyle = BEVEL_DARK_1; ctx.fillRect(x, 0, w, 1); ctx.fillRect(x, 1, 1, h - 1);
+    ctx.fillStyle = BEVEL_DARK_2; ctx.fillRect(x + 1, 1, w - 2, 1); ctx.fillRect(x + 1, 2, 1, h - 3);
+    ctx.fillStyle = BEVEL_LIT_1; ctx.fillRect(x + 1, h - 1, w - 1, 1); ctx.fillRect(x + w - 1, 1, 1, h - 2);
+    ctx.fillStyle = BEVEL_LIT_2; ctx.fillRect(x + 2, h - 2, w - 3, 1); ctx.fillRect(x + w - 2, 2, 1, h - 4);
+  }
 
   /* ---------------- geometry ---------------- */
-  function cellToPx(col, row) {
-    return { x: labelL + Math.round(col * cell), y: Math.round(row * cell), size: cell };
+  // Pass `out` to reuse an object (the per-frame callers do, so the render loop never allocates).
+  function cellToPx(col, row, out) {
+    const o = out || {};
+    o.x = labelL + Math.round(col * cell); o.y = Math.round(row * cell); o.size = cell;
+    return o;
   }
 
   function sizeCanvas(cv, ctx, pxW, pxH) {
@@ -167,7 +478,7 @@
     frameEl.style.height = frameH + 'px';
 
     const newDpr = Math.min(window.devicePixelRatio || 1, GRID.maxDpr);
-    if (newDpr !== dpr || newDpr !== patDpr) { hatchPat = null; stripePat = null; }
+    if (newDpr !== dpr || newDpr !== patDpr) { hatchPat = null; }
     dpr = newDpr; patDpr = newDpr;
     const pxW = Math.max(1, Math.round(frameW * dpr)), pxH = Math.max(1, Math.round(frameH * dpr));
     sx = pxW / frameW; sy = pxH / frameH;
@@ -191,7 +502,7 @@
     stageEl = frame ? frame.parentElement : null;
     cctx = chartCv.getContext('2d');
     gctx = gameCv.getContext('2d');
-    laidOut = false; hatchPat = null; stripePat = null; chartMonth = -1; trans = null;
+    laidOut = false; hatchPat = null; chartMonth = -1; trans = null; sprCell = 0;
     if (!bound) {
       bound = true;
       window.addEventListener('resize', scheduleResize);
@@ -206,6 +517,8 @@
   function drawChart(state) {
     if (!cctx || !laidOut) return;
     ensureTokens();
+    ensureSprites();
+    chartTheme = T._v;
     const ctx = cctx;
     const idx = state && state.month ? state.month.index : 0;
     const now = performance.now();
@@ -224,8 +537,7 @@
     const bx = boardX, bandW = boardW / 12;
     ctx.setTransform(sx, 0, 0, sy, 0, 0);
     ctx.clearRect(0, 0, frameW, frameH);
-    ctx.fillStyle = T.bg1;
-    ctx.fillRect(bx, 0, boardW, boardH);
+    blit(ctx, bgSprite(), bx, 0);                // base fill with the radial lift, cached
 
     const shown = trans ? trans.from + (idx - trans.from) * e : idx;   // fractional month position of the highlight
 
@@ -236,22 +548,8 @@
     ctx.fillStyle = T.grid;
     ctx.fillRect(bx + shown * bandW, 0, bandW, boardH);
 
-    // minor grid: horizontal lines are static, vertical lines glide three cells left during the month scroll
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = T.grid;
-    ctx.beginPath();
-    for (let k = 0; k <= ROWS; k++) {
-      const y = Math.min(k * cell, boardH - 1) + 0.5;
-      ctx.moveTo(bx, y); ctx.lineTo(bx + boardW, y);
-    }
-    const shiftMinor = trans ? 3 * cell * e : 0;
-    for (let k = 0; k <= COLS + 3; k++) {
-      const x = bx + k * cell - shiftMinor;
-      if (x < bx - 0.5 || x > bx + boardW + 0.5) continue;
-      const xr = Math.min(Math.round(x), bx + boardW - 1) + 0.5;
-      ctx.moveTo(xr, 0); ctx.lineTo(xr, boardH);
-    }
-    ctx.stroke();
+    // cached grid (minor + major every 4 cells); glides one major period left during the month scroll
+    blit(ctx, gridSprite(), bx - (trans ? Math.round(DEPTH.majorEvery * cell * e) : 0), 0);
 
     // month column boundaries (12 equal bands), gliding one band left during the scroll
     ctx.strokeStyle = T.gridMajor;
@@ -330,7 +628,7 @@
   function syncChart(state) {
     const led = state.stats && state.stats.ledger ? state.stats.ledger.length : 0;
     const idx = state.month ? state.month.index : 0;
-    if (state !== chartState || led !== chartLedgerLen || idx !== chartMonth || trans || (state.screen === 'START' && prevScreen !== 'START')) {
+    if (state !== chartState || chartTheme !== T._v || led !== chartLedgerLen || idx !== chartMonth || trans || (state.screen === 'START' && prevScreen !== 'START')) {
       drawChart(state);
     }
     prevScreen = state.screen;
@@ -456,38 +754,15 @@
       return;
     }
 
-    const green = def.kind === 'green' || def.decoy;
-    const inset = 3;
-    const half = (cell - inset * 2) / 2;
-    ctx.save();
-    ctx.translate(cx, cy);
-    if (green && !RM) { const s = 1 + 0.04 * Math.sin(now / 1200 * TAU); ctx.scale(s, s); }   // breathing 0.96–1.04 over 1.2 s
-    if (green) {
-      const ent = svcEntry(item.service);
-      ctx.globalAlpha = vis;
-      rr(ctx, -half, -half, half * 2, half * 2, T.rItem);
-      ctx.fillStyle = T.bg3; ctx.fill();
-      rr(ctx, -half + 1, -half + 1, half * 2 - 2, half * 2 - 2, Math.max(0, T.rItem - 1));
-      if (def.decoy) ctx.setLineDash([3, 2]);
-      ctx.strokeStyle = def.decoy ? T.warn : ent.color; ctx.lineWidth = 2; ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = def.decoy ? T.warn : ent.color;
-    } else {
-      const pulse = 0.5 + 0.5 * Math.sin(now / 1000 * TAU);                        // 1 s opacity pulse
-      ctx.globalAlpha = 0.85 * (RM ? 0.9 : 0.72 + 0.28 * pulse) * vis;
-      rr(ctx, -half, -half, half * 2, half * 2, T.rItem);
-      ctx.fillStyle = T.danger; ctx.fill();
-      ctx.globalAlpha = vis;
-      ctx.fillStyle = T.bg0;
-    }
-    ctx.font = F.item; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(def.glyph, 0, 1);
-    if (item.convertedBy === 'opus') {           // thin gold outline for Architect conversions
-      ctx.globalAlpha = vis;
-      rr(ctx, -half - 1.5, -half - 1.5, half * 2 + 3, half * 2 + 3, T.rItem + 1);
-      ctx.strokeStyle = T.opus; ctx.lineWidth = 1; ctx.stroke();
-    }
-    ctx.restore();
+    // Hovering piece: the top face stays on its cell, the soft shadow is detached by the hover height. In the last
+    // blinkMs the hover height drops to zero so the piece visibly settles before it disappears.
+    let lift = itemLift, bob = 0;
+    if (item.state === 'blinking') lift *= U.clamp((item.lifeMs || 0) / CONFIG.spawn.blinkMs, 0, 1);
+    else if (!RM) bob = DEPTH.bobPx * (0.5 - 0.5 * Math.cos((now + item.id * 397) / DEPTH.bobMs * TAU));
+    const sh = (itemH + lift) * 2 + bob;
+    ctx.globalAlpha = vis;
+    blit(ctx, itemShadowSprite(), px + sh, py + sh);
+    blit(ctx, itemSprite(item, def), px, py - bob);
     ctx.globalAlpha = 1;
   }
 
@@ -543,49 +818,31 @@
   }
 
   /* ---------------- snake ---------------- */
-  function drawSegment(x, y, serviceId, waste, isHead, d, glowColor) {
-    const ctx = gctx, ent = svcEntry(serviceId);
-    const inset = isHead ? 1 : 2, size = cell - inset * 2;
-    if (glowColor && !noGlow) {                  // perf: halo instead of shadowBlur
-      rr(ctx, x - 3, y - 3, cell + 6, cell + 6, T.rSeg + 4);
-      ctx.globalAlpha = baseAlpha * 0.28; ctx.fillStyle = glowColor; ctx.fill();
-    }
-    rr(ctx, x + inset, y + inset, size, size, T.rSeg);
-    ctx.fillStyle = d > 0 ? desat(ent, d) : ent.color;
-    ctx.globalAlpha = baseAlpha * (waste ? 0.55 : 1);
-    ctx.fill();
-    if (isHead) { ctx.globalAlpha = baseAlpha * 0.22; ctx.fillStyle = T.text1; ctx.fill(); }   // brighter head
-    if (waste) {                                 // 2 px hazard stripes every 6 px
-      ctx.save();
-      ctx.translate(x + inset, y + inset);
-      rr(ctx, 0, 0, size, size, T.rSeg);
-      ctx.globalAlpha = baseAlpha; ctx.fillStyle = stripePattern(); ctx.fill();
-      ctx.restore();
-    }
-    ctx.globalAlpha = baseAlpha * 0.4;           // service glyph at 40% opacity
-    ctx.fillStyle = T.bg0;
-    ctx.fillText(ent.glyph, x + cell / 2, y + cell / 2 + 1);
-    ctx.globalAlpha = 1;
+  function connBit(a, b) {
+    if (!a || !b) return 0;
+    const dc = b.col - a.col, dr = b.row - a.row;
+    if (dr === 0) return dc === 1 ? CONN_R : dc === -1 ? CONN_L : 0;
+    if (dc === 0) return dr === 1 ? CONN_D : dr === -1 ? CONN_U : 0;
+    return 0;
+  }
+  function maskOf(arr, i, n) {
+    let m = 0;
+    if (i > 0) m |= connBit(arr[i], arr[i - 1]);
+    if (i < n - 1) m |= connBit(arr[i], arr[i + 1]);
+    return m;
+  }
+
+  // One piece of body at (x, y): shadow, side faces and top face in one go (attract mode, where pieces float free).
+  function blitPiece(x, y, ent, waste, mask) {
+    blit(gctx, shadowSprite(mask), x, y);
+    blit(gctx, sideSprite(ent, waste, 0, mask), x, y);
+    blit(gctx, topSprite(ent, waste, 0, mask), x, y);
   }
 
   function glowFor(forecast) {
     if (forecast > CONFIG.forecast.glowRedAt) return T.danger;
     if (forecast >= CONFIG.forecast.glowAmberAt) return T.warn;
     return T.ok;
-  }
-
-  function drawNotch(cx, cy, dir) {
-    const ctx = gctx, v = DIRS[dir] || DIRS.right;
-    const half = (cell - 2) / 2, w = cell * 0.17;
-    const tipX = cx + v[0] * (half - 2.5), tipY = cy + v[1] * (half - 2.5);
-    const bX = cx + v[0] * half * 0.38, bY = cy + v[1] * half * 0.38;
-    ctx.beginPath();
-    ctx.moveTo(tipX, tipY);
-    ctx.lineTo(bX - v[1] * w, bY + v[0] * w);
-    ctx.lineTo(bX + v[1] * w, bY - v[0] * w);
-    ctx.closePath();
-    ctx.globalAlpha = 0.75; ctx.fillStyle = T.bg0; ctx.fill();
-    ctx.globalAlpha = 1;
   }
 
   function drawPadlock(cx, cy) {
@@ -610,20 +867,35 @@
     const death = state.death;
     let step = 0, t0 = 0;
     if (death) { step = Math.min(FXC.deathDesatPerSegMs, FXC.deathDesatMaxMs / n); t0 = death.elapsedMs - FXC.hitStopDeath; }
-    ctx.font = F.seg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    baseAlpha = 1;
-    for (let i = n - 1; i >= 0; i--) {           // tail → head
-      const s = segs[i];
+    if (n > segCap) { segCap = Math.max(64, n * 2); segX = new Float32Array(segCap); segY = new Float32Array(segCap); segM = new Uint8Array(segCap); }
+    // Connection masks follow the cells the pieces are closer to: the previous tick's cells for the first half of a
+    // tween, the current cells after, so a turn's rounded outer corner never opens a gap between neighbours.
+    const pv = sn.prev, usePrev = e < 0.5 && pv && pv.length === n;
+    for (let i = 0; i < n; i++) {
       segPos(sn, i, e);
-      const x = boardX + Math.round(tc * cell), y = Math.round(tr * cell);
-      const d = (death && t0 > 0) ? U.clamp((t0 - (n - 1 - i) * step) / DESAT_RAMP_MS, 0, 1) : 0;
-      if (i === 0) {
-        drawSegment(x, y, s.service, s.waste, true, d, d > 0.5 ? null : glowFor(state.forecast.value));
-        drawNotch(x + cell / 2, y + cell / 2, sn.dir);
-      } else {
-        drawSegment(x, y, s.service, s.waste, false, d, null);
+      segX[i] = boardX + Math.round(tc * cell); segY[i] = Math.round(tr * cell);
+      segM[i] = i === 0 ? 0 : maskOf(usePrev ? pv : segs, i, n);
+    }
+    // three passes, tail to head: shadows, then side faces, then top faces, so joints share one continuous face
+    for (let i = n - 1; i >= 1; i--) blit(ctx, shadowSprite(segM[i]), segX[i], segY[i]);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = n - 1; i >= 1; i--) {
+        const s = segs[i], ent = svcEntry(s.service);
+        const d = (death && t0 > 0) ? U.clamp((t0 - (n - 1 - i) * step) / DESAT_RAMP_MS, 0, 1) : 0;
+        if (d < 1) blit(ctx, pass ? topSprite(ent, s.waste, 0, segM[i]) : sideSprite(ent, s.waste, 0, segM[i]), segX[i], segY[i]);
+        if (d > 0) {                             // desaturation: cross-fade to the grey sprite (same as a colour lerp)
+          ctx.globalAlpha = d;
+          blit(ctx, pass ? topSprite(ent, s.waste, 1, segM[i]) : sideSprite(ent, s.waste, 1, segM[i]), segX[i], segY[i]);
+          ctx.globalAlpha = 1;
+        }
       }
     }
+    // head: taller, its own piece, drawn last
+    const d = (death && t0 > 0) ? U.clamp((t0 - (n - 1) * step) / DESAT_RAMP_MS, 0, 1) : 0;
+    const di = DIR_IDX[sn.dir] != null ? DIR_IDX[sn.dir] : 1;
+    blit(ctx, headBaseSprite(d > 0.5 ? 0 : glowIdx(state.forecast.value)), segX[0], segY[0]);
+    if (d < 1) blit(ctx, headBodySprite(di, 0), segX[0], segY[0]);
+    if (d > 0) { ctx.globalAlpha = d; blit(ctx, headBodySprite(di, 1), segX[0], segY[0]); ctx.globalAlpha = 1; }
     if (sn.lock && sn.lock.active) drawPadlock(headCx, headCy);
   }
 
@@ -659,11 +931,11 @@
     const cx = boardX + boardW / 2, cy = boardH / 2;
     const title = String(b.title || ''), maxW = boardW * 0.9;
     let px = 40;
-    ctx.font = '700 40px ' + T.display;
+    ctx.font = F.banner40;
     const tw = ctx.measureText(title).width;
     if (tw > maxW) px = Math.max(12, Math.floor(40 * maxW / tw));
-    const titleFont = '700 ' + px + 'px ' + T.display;
-    ctx.font = '16px ' + T.ui;
+    const titleFont = bannerFont(px);
+    ctx.font = F.bannerBody;
     const lines = wrapLines(b.line, boardW * 0.7);
     const lineH = 24, padY = 28;
     const bandH = padY * 2 + px + (lines.length ? 12 + lines.length * lineH : 0);
@@ -678,11 +950,11 @@
     ctx.fillRect(boardX, y0 + bandH - 1, boardW, 1);
     ctx.globalAlpha = a;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    if ('letterSpacing' in ctx) ctx.letterSpacing = (-0.02 * px) + 'px';
+    if ('letterSpacing' in ctx) ctx.letterSpacing = F.bannerLS;
     ctx.font = titleFont; ctx.fillStyle = b.kind === 'boss' ? T.danger : T.text1;
     ctx.fillText(title, cx, y0 + padY + px / 2);
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-    ctx.font = '16px ' + T.ui; ctx.fillStyle = T.text2;
+    ctx.font = F.bannerBody; ctx.fillStyle = T.text2;
     for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], cx, y0 + padY + px + 12 + lineH * i + lineH / 2);
     ctx.restore();
   }
@@ -740,14 +1012,13 @@
     attractPos(s); ctx.lineTo(ax, ay);
     ctx.stroke();
 
-    ctx.font = F.seg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    baseAlpha = a;
     const gap = cell * 0.95;
     for (let j = ATTRACT.segments - 1; j >= 0; j--) {   // tail → head
       attractPos(Math.max(0, s - j * gap));
-      drawSegment(Math.round(ax - cell / 2), Math.round(ay - cell / 2), ATTRACT_SVC[j % ATTRACT_SVC.length], j % 7 === 4, j === 0, 0, null);
+      const x = Math.round(ax - cell / 2), y = Math.round(ay - cell / 2);
+      if (j === 0) { blit(ctx, headBaseSprite(0), x, y); blit(ctx, headBodySprite(1, 0), x, y); }
+      else blitPiece(x, y, svcEntry(ATTRACT_SVC[j % ATTRACT_SVC.length]), j % 7 === 4, 0);
     }
-    baseAlpha = 1;
     ctx.restore();
   }
 
@@ -769,13 +1040,13 @@
     const shake = fx && fx.getShakeOffset ? fx.getShakeOffset() : null;
     ctx.save();
     ctx.beginPath(); ctx.rect(boardX, 0, boardW, boardH); ctx.clip();
+    drawDots();                                  // before the shake: decoration, not a game piece
     if (shake && (shake.x || shake.y)) ctx.translate(shake.x, shake.y);
 
     drawOverBudget();
     drawPressure(state, now);
 
     const items = state.items || [];
-    ctx.font = F.item; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (let i = 0; i < items.length; i++) if (items[i].kind !== 'data_charge') drawItem(items[i], now);
     drawBoss(state, alpha, now);
     for (let i = 0; i < items.length; i++) if (items[i].kind === 'data_charge') drawItem(items[i], now);
@@ -785,6 +1056,7 @@
     if (fx && fx.draw) fx.draw(ctx, true);
     drawCeilingLine(state, now);
     ctx.restore();
+    drawBevel();
 
     if (fx && fx.drawFlashes) fx.drawFlashes(ctx);
     drawBanner(state);
@@ -795,6 +1067,7 @@
     if (!laidOut) { resize(); if (!laidOut) return; }
     if (Math.min(window.devicePixelRatio || 1, GRID.maxDpr) !== dpr) resize();
     ensureTokens();
+    ensureSprites();
     const now = performance.now();
     const dt = lastFrameAt ? Math.min(100, now - lastFrameAt) : 16;
     lastFrameAt = now;

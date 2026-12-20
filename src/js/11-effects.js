@@ -245,11 +245,12 @@
     ctx.fillStyle = v.right; ctx.fillRect(x + w - d, y, d, h);
   }
 
+  const origin = { x: 0, y: 0, size: 0 };        // reused board origin: draw() runs every frame and must not allocate
   function drawFlashes(ctx) {
     let any = false;
     for (let i = 0; i < FLASH_MAX; i++) if (flashes[i].on) { any = true; break; }
     if (!any) return;
-    const o = CS.renderBoard.cellToPx(0, 0);
+    const o = CS.renderBoard.cellToPx(0, 0, origin);
     const x = o.x, y = o.y, w = CS.grid.cols * o.size, h = CS.grid.rows * o.size;
     ctx.save();
     ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
@@ -269,7 +270,7 @@
   // (renderBoard passes true and calls drawFlashes itself after the ceiling line, per SPEC 6.3 draw order).
   function draw(ctx, skipFlashes) {
     if (!ctx) return;
-    const o = CS.renderBoard.cellToPx(0, 0);
+    const o = CS.renderBoard.cellToPx(0, 0, origin);
     const x0 = o.x, y0 = o.y, sz = o.size;
     if (alive > 0) drawParticles(ctx, x0, y0, sz);
     drawTexts(ctx, x0, y0, sz);
