@@ -21,7 +21,11 @@ const qrJs = `window.CS_QR = ${JSON.stringify({ url: PUBLIC_URL, size: code.size
 const even = (str, q) => (str.split(q).length - 1) % 2 === 0;
 const tidy = t => t.replace(/^(.*[;{},)])[ \t]+\/\/ .*$/gm, (m, code) => ['\'', '"', '`'].every(q => even(code, q)) ? code : m)
   .replace(/\{ \/\*[^*'"`]*\*\/ \}/g, '{}')   // empty catch blocks: "{ /* ignore */ }" -> "{}"
-  .replace(/[ \t]+$/gm, '').replace(/\n{2,}/g, '\n');   // trailing spaces, blank lines
+  .replace(/[ \t]+$/gm, '').replace(/\n{2,}/g, '\n')   // trailing spaces, blank lines
+  // join a line ending in ; { or , to the next one (never after } or on a line holding //, so no ASI or comment change).
+  // Safe only while no string spans lines: the bundle has no multi-line template literal, and the check below keeps it so.
+  .replace(/^([^\n]*[;{,])\n/gm, (m, l) => l.includes('//') ? m : l);
+if (js.split('\n').some(l => (l.split('`').length - 1) % 2)) throw new Error('multi-line template literal: the line join in tidy() is unsafe');
 // CSS-only squeeze: outside quoted strings, drop whitespace around { } ; , and after ':' (never before ':' since
 // "a :hover" differs from "a:hover", and never around + - so calc() keeps working).
 function squeezeCss(src) {
