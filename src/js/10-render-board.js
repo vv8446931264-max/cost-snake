@@ -35,7 +35,7 @@
   let pressureGrad = null, pressureKey = -1;
   let animState = null;
   const itemAnim = new Map();
-  let bossIntroT0 = 0, bossIntroRef = null;
+  let bossIntroT0 = 0, bossIntroRef = null, curA = null;
 
   /* ---------------- tokens ---------------- */
   const T = {};
@@ -731,14 +731,14 @@
   function itemPos(item, now) {
     let a = itemAnim.get(item.id);
     if (!a) {
-      a = { col: item.col, row: item.row, fc: item.prevCol != null ? item.prevCol : item.col, fr: item.prevRow != null ? item.prevRow : item.row, t0: now, seen: frameNo };
+      a = { col: item.col, row: item.row, fc: item.prevCol != null ? item.prevCol : item.col, fr: item.prevRow != null ? item.prevRow : item.row, t0: now, b: now, seen: frameNo };
       itemAnim.set(item.id, a);
     } else if (a.col !== item.col || a.row !== item.row) {
       const k0 = itemTweenK(a, now);
       a.fc += (a.col - a.fc) * k0; a.fr += (a.row - a.fr) * k0;
       a.col = item.col; a.row = item.row; a.t0 = now;
     }
-    a.seen = frameNo;
+    a.seen = frameNo; curA = a;
     const k = itemTweenK(a, now);
     tc = a.fc + (a.col - a.fc) * k; tr = a.fr + (a.row - a.fr) * k;
   }
@@ -829,8 +829,12 @@
       return;
     }
 
-    let vis = 1;
+    let vis = 1, drop = 0;
     if (item.state === 'blinking') vis = blinkOn(now) ? 1 : 0.25;
+    // Spawn (SPEC 6.5): drops from 0.4 cell above with --ease-spring over --dur-3 while its shadow grows in;
+    // reduced motion: a --dur-2 fade in place.
+    const age = now - curA.b, D = FXC.durMs;
+    if (age < D.d3) { if (RM) vis *= U.clamp(age / D.d2, 0, 1); else drop = (1 - CS.effects.spring(age / D.d3)) * 0.4 * cell; }
 
     if (item.kind === 'data_charge') {           // tiny red dot
       ctx.globalAlpha = 0.9 * vis; ctx.fillStyle = T.danger;
@@ -846,11 +850,11 @@
     let lift = itemLift, bob = 0;
     if (item.state === 'blinking') lift *= U.clamp((item.lifeMs || 0) / CONFIG.spawn.blinkMs, 0, 1);
     else if (!RM) bob = DEPTH.bobPx * (0.5 - 0.5 * Math.cos((now + item.id * 397) / DEPTH.bobMs * TAU));
-    const hover = lift / itemLift;
+    const hover = lift / itemLift, grow = U.clamp(1 - drop / (0.4 * cell), 0, 1);
     const sh = (itemH + lift) * 2 + bob;
-    if (hover > 0.01) { ctx.globalAlpha = vis * hover; blit(ctx, itemShadowSprite(shape, false), px + sh, py + sh); }
-    if (hover < 0.99) { ctx.globalAlpha = vis * (1 - hover); blit(ctx, itemShadowSprite(shape, true), px + sh, py + sh); }
-    const y = py - bob;
+    if (hover > 0.01) { ctx.globalAlpha = vis * hover * grow; blit(ctx, itemShadowSprite(shape, false), px + sh, py + sh); }
+    if (hover < 0.99) { ctx.globalAlpha = vis * (1 - hover) * grow; blit(ctx, itemShadowSprite(shape, true), px + sh, py + sh); }
+    const y = py - bob - Math.round(drop);
     if (item.mover) {                            // movers leave three fading ghost copies behind them
       const step = -item.mover.dx * cell * IFX.ghostStepCell;
       for (let k = IFX.ghosts; k >= 1; k--) {

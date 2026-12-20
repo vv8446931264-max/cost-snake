@@ -659,6 +659,8 @@
       else CS.effects.shake(...C.fx.shakeSmall);
       tip(item);
     });
+    // Motion table (SPEC 6.5): a soft tick per spawn, pitched by kind (trail dots excepted: they come in bursts).
+    on('item:spawn', ({ item }) => { const d = C.items[item.kind]; if (item.kind !== 'data_charge') CS.audio.play('spawn', { pitch: d.rare ? 1.5 : d.kind === 'green' || d.decoy ? 1 : 0.75 }); });
     on('item:writeoff', ({ item }) => {
       CS.effects.burst(item.col, item.row, color('--text-3'), P.writeoff);
       CS.effects.text(item.col, item.row, 'written off', color('--text-2'));
