@@ -35,7 +35,7 @@
   let pressureGrad = null, pressureKey = -1;
   let animState = null;
   const itemAnim = new Map();
-  let bossIntroT0 = 0, bossIntroRef = null, curA = null, lockT = 0;
+  let bossIntroT0 = 0, bossIntroRef = null, curA = null, lockT = 0, restK = 0;
 
   /* ---------------- tokens ---------------- */
   const T = {};
@@ -850,6 +850,7 @@
     let lift = itemLift, bob = 0;
     if (item.state === 'blinking') lift *= U.clamp((item.lifeMs || 0) / CONFIG.spawn.blinkMs, 0, 1);
     else if (!RM) bob = DEPTH.bobPx * (0.5 - 0.5 * Math.cos((now + item.id * 397) / DEPTH.bobMs * TAU));
+    lift *= 1 - restK; bob *= 1 - restK;          // pieces settle while play holds (month end, hit-stop, pause)
     const hover = lift / itemLift, grow = U.clamp(1 - drop / (0.4 * cell), 0, 1);
     const sh = (itemH + lift) * 2 + bob;
     if (hover > 0.01) { ctx.globalAlpha = vis * hover * grow; blit(ctx, itemShadowSprite(shape, false), px + sh, py + sh); }
@@ -1182,6 +1183,7 @@
     const ctx = gctx, fx = CS.effects;
     const sn = state.snake;
     updateCeilingVis(state, dtMs);
+    restK += ((state.screen !== 'PLAY' || CS.effects.isHitStopped() ? 1 : 0) - restK) * Math.min(1, dtMs / 80);
     tickMs = CS.rules && state.month ? CS.rules.tickMsOf(state) : MONTHS[0].tickMs;
 
     // head's tweened centre (satellites, padlock, beacon orbit around it)

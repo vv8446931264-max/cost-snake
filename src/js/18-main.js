@@ -743,7 +743,8 @@
     on('ri:unlock', () => CS.audio.play('riUnlock'));
     on('ri:skipped', () => CS.toast.show('RI skipped: no runway.', { kind: 'info', glyph: '⬢' }));
 
-    on('month:end', ({ ledger }) => { CS.audio.play('monthEnd'); openInvoice(ledger); });
+    // Month clears: the board holds (fx.monthHoldMs) while the pieces settle and the cadence plays, then the invoice.
+    on('month:end', ({ ledger }) => { CS.audio.play('monthCadence'); CS.effects.hitStop(C.fx.monthHoldMs); held = ledger; });
     on('boss:spawn', () => {
       CS.audio.play('bossSpawn');
       CS.effects.hitStop(C.fx.hitStopBossIntro);
@@ -840,7 +841,7 @@
     for (let i = 0; i < sg.length - k; i++) if (sg[i].col === c && sg[i].row === r) return true;
     return false;
   }
-  let nearAt = -1e9, dangerAt = 0, tension = 0;
+  let held = null, nearAt = -1e9, dangerAt = 0, tension = 0;
   // Waste eaten: each new WASTE segment bumps (an outline) and thuds as it pushes out of the tail, one per tick.
   const growQ = [];
   function emerge(segs) {
@@ -884,7 +885,7 @@
         CS.rules.step(s, sdt);
         if (s.tutorial) tutorial(s, sdt);
         let n = 0;
-        while (s.time.acc >= tickMs(s) && n++ < 4 && s.screen === 'PLAY' && s.snake.alive) {
+        while (!held && s.time.acc >= tickMs(s) && n++ < 4 && s.screen === 'PLAY' && s.snake.alive) {
           const pd = s.snake.dir, pc = s.snake.segments[0].col, pr = s.snake.segments[0].row;
           CS.rules.tick(s);
           // Near miss: the head turned away from a cell that would have killed it. A thin --head streak marks that cell.
@@ -905,6 +906,7 @@
         if (now - lastCeilingWarn >= every) { lastCeilingWarn = now; CS.audio.play('ceilingWarn'); }
       }
     }
+    if (held && !CS.effects.isHitStopped()) { const l = held; held = null; openInvoice(l); }
     // Danger ahead: the first cell within 3 moves on the current heading that would kill the head pulses in --danger,
     // a low pulse repeats until it clears, and (with recent near misses) it drives the music's tension layer.
     let th = 0;
