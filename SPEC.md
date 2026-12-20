@@ -178,7 +178,7 @@ Target feel: a competent first-time player survives into April or May; a full ru
 ### 4.8 Bosses
 
 **June — The NAT Gateway Beast**
-- Intro banner for 1.5 s (game frozen, input ignored): "JUNE — NAT GATEWAY BEAST" and the lore line "Every byte your private subnets send out goes through the NAT, and it charges per gigabyte."
+- Intro banner for 1.5 s (game frozen, input ignored): "JUNE — NAT GATEWAY BEAST" and the lore line "Private subnets reach the internet and S3 through the NAT, and it charges per gigabyte."
 - Body: 3×3 cells, red, pulsing at 1.2 s, a small direction arrow in its center. Spawns at least 8 cells from the head.
 - Movement: one cell every 3 ticks toward a random waypoint chosen anywhere at row `>= ceilingRow + 3`; picks a new waypoint on arrival. Never leaves the grid.
 - Trail: every 4 ticks drops a 1-cell **data charge** behind it (tiny red dot; contact: Forecast +1, +1 WASTE (EKS); lifetime 8 s; max 30 on board).
@@ -582,7 +582,7 @@ Month-end good: "Finance is mildly impressed. Don't let it go to your forecast."
 
 Month-end bad: "{waste}% waste. We are paying rent on servers nobody lives in." · "This invoice has more line items than our product has features." · "I don't need the breakdown. I can hear the bill from here." · "If untagged resources were revenue, we'd be public by now."
 
-Boss defeated: "The NAT Gateway Beast is down. Egress fees everywhere are in mourning." · "Hydra contained. Lifecycle policies: the sequel nobody asked for and everyone needed." · "You defeated a billing anomaly. Put it on your résumé, not on the invoice."
+Boss defeated: "The NAT Gateway Beast is down. Per-GB processing fees everywhere are in mourning." · "Hydra contained. Lifecycle policies: the sequel nobody asked for and everyone needed." · "You defeated a billing anomaly. Put it on your résumé, not on the invoice."
 
 Victory: "Twelve months, {savings} saved. Take the rest of the fiscal year off, metaphorically." · "Grade {grade}. I'm telling the board it was my idea." · "A whole year under the ceiling. I'd frame this invoice if framing weren't an expense." · "You optimized the cloud. Now do the office snacks."
 
@@ -593,13 +593,13 @@ On the Invoice, a second line under the CFO bubble: one actionable tip for next 
 ## 10. Content pack
 
 **Tips** (rotate per item; max 72 characters):
-- Savings Plan: "Compute Savings Plans cut up to 66% vs on-demand, any instance family." · "Commit to your steady baseline in $/hour; leave the spikes on-demand." · "Savings Plans follow usage across regions and families. RIs don't."
+- Savings Plan: "Compute Savings Plans cut up to 66% vs on-demand, any instance family." · "Commit to your steady baseline in $/hour; leave the spikes on-demand." · "Compute Savings Plans follow usage across regions and families. RIs don't."
 - Rightsizing Rec: "A 10% CPU average is a resize request, not a success story." · "Check memory, not just CPU, before you shrink the instance." · "Rightsize first, then commit. Never reserve an oversized box."
 - Zombie Cleanup: "Unattached EBS volumes bill every hour of every month. Delete them." · "Idle load balancers, old Elastic IPs, orphan snapshots: all still billing." · "A zombie resource is spend with no owner. Ownerless means deletable."
 - Tag Fix: "Untagged spend can't be allocated, so it can't be defended either." · "Tag by team, env, and service, and enforce it with policy, not a wiki." · "Cost allocation tags must be activated in Billing before they appear."
 - Reserved Instance: "RIs lock a family and region for 1 to 3 years. Choose well." · "Convertible RIs trade discount for flexibility. Standard RIs don't bend." · "Buy RIs for the floor of your usage, never for the peak."
 - Untagged Resource: "Every untagged resource is a cost nobody admits to in the review." · "Tag coverage below 80% means your showback report is fiction." · "Untagged today, unexplained next quarter."
-- Forgotten Dev Env: "Dev environments don't sleep unless you schedule them to." · "Auto-stop non-prod nights and weekends: about 65% of the hours are idle." · "Every dev stack needs an expiry date, not just an owner."
+- Forgotten Dev Env: "Dev environments don't sleep unless you schedule them to." · "Auto-stop non-prod nights and weekends: about 70% of the hours are idle." · "Every dev stack needs an expiry date, not just an owner."
 - Data Transfer Spike: "Cross-AZ traffic bills both ways. Keep chatty services in one AZ." · "Egress to the internet is the most expensive byte you own." · "Put a CDN in front of anything that repeats."
 - Accidental GPU Cluster: "One 8-GPU instance can cost more per day than an engineer." · "GPU jobs need a budget alert and a hard stop, in that order." · "Spot or scheduled, never idle: GPUs are spend with a heartbeat."
 - VPC Endpoint: "NAT Gateways charge per GB processed. Gateway endpoints to S3 are free." · "Route S3 and DynamoDB through gateway endpoints, not the NAT."

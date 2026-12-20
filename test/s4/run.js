@@ -116,7 +116,7 @@ const REF = {
   audit: ['Nothing gets past the auditors. Especially not your own tail.', "Tagged or untagged, it doesn't matter when you're in the wall.", 'The audit took one look and closed the laptop.', 'You saved {savings}. The wall saved itself.', 'A clean exit, if by clean you mean sudden.', 'Infra down, spend up, quarter over.'],
   good: ["Finance is mildly impressed. Don't let it go to your forecast.", "Under budget in {month}. I'll allow a modest celebration, no catering.", 'Waste at {waste}%. Somebody has been reading the dashboards.', "The first invoice I've enjoyed opening since 2019."],
   bad: ['{waste}% waste. We are paying rent on servers nobody lives in.', 'This invoice has more line items than our product has features.', "I don't need the breakdown. I can hear the bill from here.", "If untagged resources were revenue, we'd be public by now."],
-  boss: ['The NAT Gateway Beast is down. Egress fees everywhere are in mourning.', 'Hydra contained. Lifecycle policies: the sequel nobody asked for and everyone needed.', 'You defeated a billing anomaly. Put it on your résumé, not on the invoice.'],
+  boss: ['The NAT Gateway Beast is down. Per-GB processing fees everywhere are in mourning.', 'Hydra contained. Lifecycle policies: the sequel nobody asked for and everyone needed.', 'You defeated a billing anomaly. Put it on your résumé, not on the invoice.'],
   victory: ['Twelve months, {savings} saved. Take the rest of the fiscal year off, metaphorically.', "Grade {grade}. I'm telling the board it was my idea.", "A whole year under the ceiling. I'd frame this invoice if framing weren't an expense.", 'You optimized the cloud. Now do the office snacks.'],
 };
 const fillRef = (t, v) => t.replace(/\{(\w+)\}/g, (m, k) => v[k]);
@@ -256,7 +256,7 @@ async function main() {
     ok(C.tip('definitely_not_an_item').length > 0, 'unknown id still returns a non-empty string');
     ok(C.tip(undefined).length > 0 && C.tip(null).length > 0, 'undefined / null id do not throw');
     const sp = new Set(Array.from({ length: 6 }, () => C.tip('savings_plan')));
-    eq(Array.from(sp).sort(), ['Commit to your steady baseline in $/hour; leave the spikes on-demand.', 'Compute Savings Plans cut up to 66% vs on-demand, any instance family.', "Savings Plans follow usage across regions and families. RIs don't."].sort(), 'savings_plan tips match SPEC 10 exactly');
+    eq(Array.from(sp).sort(), ['Commit to your steady baseline in $/hour; leave the spikes on-demand.', 'Compute Savings Plans cut up to 66% vs on-demand, any instance family.', "Compute Savings Plans follow usage across regions and families. RIs don't."].sort(), 'savings_plan tips match SPEC 10 exactly');
     if (tooLong.length) notes.push('tips over 72 chars (SPEC says max 72, text copied verbatim): ' + tooLong.join(' | '));
     console.log('  info tips over 72 chars: ' + tooLong.length + (tooLong.length ? '\n       ' + tooLong.join('\n       ') : ''));
   }
@@ -371,7 +371,7 @@ async function main() {
     const env = makeEnv(); const C = env.CS.content;
     const nat = C.lore('nat_beast'), hyd = C.lore('snapshot_hydra');
     eq(nat.title, 'JUNE — NAT GATEWAY BEAST', 'nat_beast title');
-    eq(nat.line, 'Every byte your private subnets send out goes through the NAT, and it charges per gigabyte.', 'nat_beast line');
+    eq(nat.line, 'Private subnets reach the internet and S3 through the NAT, and it charges per gigabyte.', 'nat_beast line');
     ok(nat.blurb.startsWith('Every byte your private subnets send to the internet passes through the NAT Gateway') && nat.blurb.endsWith('so the traffic never touches the NAT.'), 'nat_beast blurb is the SPEC 10 text');
     eq(hyd.title, 'DECEMBER — SNAPSHOT HYDRA', 'snapshot_hydra title');
     eq(hyd.line, 'Every snapshot you ignore makes two more.', 'snapshot_hydra line');
@@ -390,6 +390,7 @@ async function main() {
     ok(C.howTo.every(h => !emoji.test(h.glyph + h.text)) && C.glossary.every(g => !emoji.test(g.def)), 'no emoji in how-to / glossary');
     ok(/arrow/i.test(C.howTo[0].text) && /green/i.test(C.howTo[1].text) && /red/i.test(C.howTo[2].text) && /ceiling/i.test(C.howTo[3].text) && /save|cost/i.test(C.howTo[4].text) && /trap/i.test(C.howTo[5].text) && /mission/i.test(C.howTo[6].text) && /twelve months/i.test(C.howTo[7].text), 'how-to lines cover the SPEC 5.8 points in order');
     ok(C.lessonIds.every(id => C.quizFor(id).length > 0), 'every lesson has a quiz question (mastery covers the whole Field Guide)');
+    ok(C.lessonIds.concat(['data_charge']).every(id => { const l = C.lesson(id); return l && typeof l.short === 'string' && l.short.length <= 90 && l.lesson === l.short && (l.short.match(/[.!?](\s|$)/g) || []).length === 1; }), 'every lesson has a one-sentence short lesson of at most 90 chars, shown as the lesson');
     ok(C.quiz.every(q => Array.isArray(q.no) && q.no.length === q.options.length && q.no.every((t, i) => (i === q.answer) === (t === null))), 'every wrong option has a "why not" line, the right one has none');
     ok(['all', 'cloud', 'ai'].every(t => [0, 1, 2, 5, 11].every(m => { const x = C.mission(m, 7, t); return x && x.need > 0 && x.kinds.every(k => C.inTrack(k, t)); })), 'missions exist for every track and stay inside it');
     const all = JSON.stringify([C.glossary, C.howTo, nat, hyd]);
