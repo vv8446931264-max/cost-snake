@@ -12,7 +12,8 @@
         screen: 'BOOT',
         seed, demo: false, debug: false,
         time: { simMs: 0, acc: 0, monthMs: 0 },
-        month: { index: 0, points: 0 },
+        month: { index: 0, points: 0, bonus: 0, bonusBy: {}, picks: {}, met: {} },   // points = dollar points only; bonus = score-only points
+
         snake: {
           segments,
           prev: segments.map(s => ({ col: s.col, row: s.row })),
@@ -23,7 +24,8 @@
         forecast: { value: C.forecast.start, peak: C.forecast.start },
         ceiling: { target: ceilingRow, current: ceilingRow, row: ceilingRow },
         items: [],
-        points: 0,
+        points: 0,              // score: dollar points plus bonus points
+        bonusPts: 0,            // quiz, streak, close-call, mission and boss points: score only, never dollars
         learned: {},            // lesson id -> times met (first meeting unlocks it)
         lastLesson: null,
         monthLearned: [],       // lesson ids first met this Month (invoice debrief)

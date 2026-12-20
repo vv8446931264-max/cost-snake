@@ -28,7 +28,7 @@
 .g-savings { min-width: 92px; }
 
 /* Month chip */
-.g-month { width: 124px; }
+.g-month { width: 172px; }
 .m-head { display: flex; align-items: baseline; gap: var(--s-2); height: 15px; }
 .m-name { font: 700 13px/1 var(--font-mono); color: var(--text-1); letter-spacing: 0.04em; }
 .m-lock { font: 600 12px/1.2 var(--font-ui); color: var(--warn); white-space: nowrap; font-variant-numeric: tabular-nums; }

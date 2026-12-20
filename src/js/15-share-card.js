@@ -126,7 +126,7 @@
 
   function monthName(s) {
     if (typeof s.month === 'string' && s.month) return s.month;
-    const m = CS.CONFIG && CS.CONFIG.months && CS.CONFIG.months[s.monthIndex];
+    const st = CS.state && CS.state.current, m = st && CS.rules && CS.rules.monthDef(st, s.monthIndex);   // the same mode-aware definition as the HUD
     return m ? m.name : '—';
   }
 
@@ -196,8 +196,9 @@
     ctx.textAlign = 'center';
     if (hasGrade) {
       ctx.font = F(700, 96, fam.display);
-      ctx.fillText(s.grade, 0, 22);
-      labelText(ctx, 'Annual grade', 0, 52, color, fam.ui, 'center');
+      ctx.fillText(s.grade, 0, 14);
+      labelText(ctx, 'Annual grade', 0, 38, color, fam.ui, 'center');
+      if (isNum(s.overBudgetMonths)) labelText(ctx, s.overBudgetMonths + ' over-budget month' + (s.overBudgetMonths === 1 ? '' : 's'), 0, 58, color, fam.ui, 'center');
     } else {
       ctx.font = F(400, 14, fam.ui);
       ctx.fillText('Month reached:', 0, -40);

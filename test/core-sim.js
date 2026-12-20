@@ -54,10 +54,11 @@ function botDir(s, C) {
   return opts.reduce((a, b) => (room(b) > room(a) ? b : a)).d;
 }
 
-function run({ seed, startMonth = 0, maxSimMin = 25 }) {
+function run({ seed, startMonth = 0, maxSimMin = 25, mode = 'full' }) {
   const ctx = makeCtx(seed), CS = ctx.CS, C = CS.CONFIG;
   const s = CS.state.current = CS.state.create(seed);
   s.screen = 'PLAY';
+  s.mode = mode;
   const log = { months: [], deaths: null, bosses: [], victory: false, events: {} };
   for (const e of ['item:collect', 'item:spike', 'item:writeoff', 'lesson:new', 'ri:lock', 'ri:skipped', 'item:eaten', 'item:purge', 'boss:progress'])
     CS.bus.on(e, () => { log.events[e] = (log.events[e] || 0) + 1; });
@@ -67,7 +68,17 @@ function run({ seed, startMonth = 0, maxSimMin = 25 }) {
     log.months.push(ledger);
     const sum = ledger.lines.reduce((t, l) => t + l.usd, 0) + ledger.baselineUSD - ledger.savingsUSD;
     assert.strictEqual(sum, ledger.netUSD, 'ledger math');
-    if (s.month.index >= 11) { log.victory = true; s.screen = 'VICTORY'; return; }
+    // Receipt reconciliation: the printed dollar rows add up to the total, to the cent, and bonus points stay out of it.
+    assert.strictEqual(ledger.rows.reduce((t, r) => t + r.usd, 0), ledger.netUSD, 'receipt rows sum to the total');
+    assert.ok(ledger.rows.every(r => Number.isFinite(r.usd) && r.label), 'every row is labelled and finite');
+    assert.strictEqual(-ledger.rows.filter(r => r.type === 'saving').reduce((t, r) => t + r.usd, 0), ledger.savingsUSD, 'saving rows are the savings');
+    assert.ok(ledger.rows.filter(r => r.type === 'pickup-usage').every(r => r.from && r.usd > 0), 'pickup usage rows name their source');
+    assert.strictEqual(ledger.savingsUSD, s.month.points * C.economy.usdPerPoint, 'savings come from dollar points only');
+    assert.strictEqual(CS.rules.savingsUSD(s), (s.points - s.bonusPts) * C.economy.usdPerPoint, 'run savings exclude bonus points');
+    assert.ok(ledger.bonus && ledger.bonus.pts === Object.values(ledger.bonus.parts).reduce((t, v) => t + v, 0), 'bonus parts add up');
+    log.rowsChecked = (log.rowsChecked || 0) + 1;
+    log.pickupUsage = (log.pickupUsage || 0) + ledger.rows.filter(r => r.type === 'pickup-usage').length;
+    if (s.month.index >= CS.rules.lastMonth(s)) { log.victory = true; s.screen = 'VICTORY'; return; }
     s.screen = 'INVOICE';
   });
   if (startMonth) CS.rules.startMonth(s, startMonth);
@@ -101,6 +112,12 @@ const summary = r => `lessons ${Object.keys(r.s.learned).length} · ` + `${r.log
   `${r.log.months.length} invoices · bosses [${r.log.bosses}] · pts ${r.s.points} · len ${r.s.snake.segments.length} · events ${JSON.stringify(r.log.events)}`;
 
 const runs = [1, 2, 3, 4, 5, 6].map(seed => run({ seed }));
+const quickRuns = [11, 12, 13, 14].map(seed => run({ seed, mode: 'quick' }));
+const checked = runs.concat(quickRuns).reduce((t, r) => t + (r.log.rowsChecked || 0), 0);
+const withUsage = runs.concat(quickRuns).reduce((t, r) => t + (r.log.pickupUsage || 0), 0);
+console.log(`receipt reconciliation: ${checked} invoices checked across ${runs.length + quickRuns.length} runs (full + quick), ${withUsage} pickup-usage rows`);
+assert.ok(checked >= 10 && withUsage > 0, 'reconciliation exercised real invoices with pickup usage');
+assert.ok(quickRuns.every(r => r.log.months.every(l => ['JAN', 'FEB', 'MAR'].includes(l.month))), 'quick mode stays in JAN-MAR');
 runs.forEach((r, i) => console.log(`seed ${i + 1}: ${summary(r)}`));
 assert.ok(runs.some(r => r.log.months.length >= 2), 'the bot clears at least two months on some seed');
 
@@ -111,4 +128,36 @@ assert.ok(june.log.events['boss:progress'] >= 1 || june.log.deaths, 'NAT Beast p
 const dec = run({ seed: 8, startMonth: 11, maxSimMin: 3 });
 console.log('dec  :', summary(dec));
 assert.ok(dec.log.victory || dec.log.deaths, 'December resolves');
+// One goal readout: the same mode-aware definition for the HUD, the invoice, results and share card.
+{
+  const ctx = makeCtx(1), CS = ctx.CS, st = CS.state.current = CS.state.create(1);
+  st.mode = 'full'; st.month.points = 400;
+  assert.strictEqual(CS.rules.goalOf(st).text, '$4,000 / $10,000', 'full-year goal text');
+  st.mode = 'quick';
+  assert.strictEqual(CS.rules.goalOf(st).text, '$4,000 / $6,000', 'quick goal text uses the quick target');
+  st.month.index = 2;
+  assert.strictEqual(CS.rules.goalOf(st).line, 'MAR  endpoints 0/5', 'quick boss month reads as endpoints');
+  for (const f of ['12-hud.js', '14-screens.js', '15-share-card.js', '18-main.js'])
+    assert.ok(!/months\[[^\]]+\]\s*\.(pointsToAdvance|boss)\b/.test(src(f)), f + ' reads goal text through monthDef, not C.months');
+
+  // Grade S needs zero over-budget months.
+  const g = CS.state.create(2);
+  g.snake.segments.forEach(x => { x.waste = false; });
+  g.forecast.peak = 40;
+  assert.strictEqual(CS.rules.gradeFor(g), 'S', 'clean run with no misses is S');
+  g.stats.ledger = [{ netUSD: 60000, budgetUSD: 75000 }, { netUSD: 80000, budgetUSD: 75000 }];
+  assert.strictEqual(CS.rules.overBudgetMonths(g), 1);
+  assert.strictEqual(CS.rules.gradeFor(g), 'A', 'one over-budget month caps the grade below S');
+
+  // Bonus points are score only; they never reach the dollar total.
+  const b = CS.state.create(3);
+  CS.rules.addPoints(b, 100, { src: 'savings_plan' });
+  CS.rules.addPoints(b, 20, { bonus: 'quiz' });
+  assert.strictEqual(b.points, 120); assert.strictEqual(CS.rules.savingsUSD(b), 1000); assert.strictEqual(b.month.points, 100);
+
+  // The quiz asks about something met this month.
+  const q = CS.content.quizForMonth({ prompt_caching: true }, 'all', null);
+  assert.ok(q.length >= 1 && q.every(x => x.lesson === 'prompt_caching'), 'month quiz is about a met item');
+  assert.strictEqual(CS.content.quizForMonth({}, 'all', null).length, 0, 'nothing met means fall back');
+}
 console.log('core-sim OK');

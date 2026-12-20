@@ -196,7 +196,10 @@ Target feel: a competent first-time player survives into April or May; a full ru
 ### 4.9 Scoring, grades, leaderboard
 
 - Score = Savings (points × $10). HUD shows dollars with a 300 ms count-up on change.
-- Grade on Victory only: **S** = final WASTE share < 10% and peak Forecast < 85%; **A** = WASTE < 20%; **B** = WASTE < 35%; **C** = otherwise. Game Over shows "Month reached" instead of a grade.
+- Dollar points (what a pickup is worth) pay $10 each on the bill and fill the month goal. Bonus points (quiz, streak multiplier, close calls, missions, boss rewards) raise the score only and are never added to a dollar total; the receipt shows them as "bonus points".
+- The receipt reconciles: every dollar row is something the player saw, usage a pickup adds prints beside the saving it came with, and NET equals baseline plus the sum of the rows.
+- One goal readout, from the same mode-aware month definition everywhere: "JAN  $400 / $6,000", or "MAR  endpoints 2/5" in a boss month.
+- Grade on Victory only: **S** = final WASTE share < 10%, peak Forecast < 85% and **zero over-budget months**; **A** = WASTE < 20%; **B** = WASTE < 35%; **C** = otherwise. Game Over shows "Month reached" instead of a grade. The results screen and the share card both show the count of over-budget months.
 - Leaderboard: top 5 by Savings, stored locally. Entry = `{ initials (3 chars), savings, month, grade | null, dateISO, seed }`. Qualifying runs get a three-letter arcade entry on the end screen (arrow keys or typing; Enter confirms). Ties keep the earlier entry.
 
 ### 4.10 Edge-case rulings
@@ -247,7 +250,7 @@ Global rules: every screen is reachable and operable with the keyboard; Enter ac
 
 ```
 ┌─ HUD 60px ─────────────────────────────────────────────────────────────┐
-│ SAVINGS $12,340 │ MONTH APR ▮▮▮▮▯▯ 640/1000 │ SPEND FORECAST ▮▮▮▮▮▮▯▯ 58% │
+│ SAVINGS $12,340 │ MONTH APR ▮▮▮▮▯▯ $6,400 / $10,000 │ SPEND FORECAST ▮▮▮▮▮▮▯▯ 58% │
 │ TOKENS 45 │ [1] Sonnet Agent 30 · next Tagger │ [2] Opus Agent 100 · next Architect │ ◔ ◔ │ ♪ ⚙ │
 ├─ boss bar 28px (boss months only) ─────────────────────────────────────┤
 │ NAT GATEWAY BEAST — Endpoints 2/5                                       │

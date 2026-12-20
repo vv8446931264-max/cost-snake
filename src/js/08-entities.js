@@ -306,7 +306,7 @@
     for (const item of state.items.slice()) {
       if (item.kind === 'data_charge' || item.kind === 'snapshot' || item.kind === 'vpc_endpoint' || item.kind === 'lifecycle_policy') removeItem(state, item);
     }
-    CS.rules.addPoints(state, B.rewardPts);
+    CS.rules.addPoints(state, B.rewardPts, { bonus: 'boss' });
     CS.rules.setForecast(state, state.forecast.value - B.forecastDrop);
     state.stats.bossResults.push({ id: boss.id, defeated: true, seconds: Math.round(boss.timerMs / 1000) });
     emit('boss:defeat', { boss });
@@ -335,7 +335,7 @@
       emit('item:purge', { item: s });
       n++;
     }
-    if (n) CS.rules.addPoints(state, n * H.perSnapshotPts);
+    if (n) { CS.rules.addPoints(state, n * H.perSnapshotPts, { src: 'snapshot_purge' }); CS.rules.pickOf(state, 'snapshot_purge').n += n; }
     if (state.boss && state.boss.id === 'snapshot_hydra') state.boss.count = snapshotCount(state);
     return n;
   }

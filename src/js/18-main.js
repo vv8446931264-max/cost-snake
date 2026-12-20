@@ -144,18 +144,12 @@
     return ids.slice(0, 5).map(id => ({ action: CS.content.todo(id), why: CS.content.lesson(id).headline }));
   }
 
-  function gradeFor(s) {
-    const w = wasteShare(s), G = C.grades;
-    if (w < G.S.maxWaste && s.forecast.peak < G.S.maxPeakForecast) return 'S';
-    if (w < G.A.maxWaste) return 'A';
-    if (w < G.B.maxWaste) return 'B';
-    return 'C';
-  }
+  const gradeFor = CS.rules.gradeFor, overBudgetMonths = CS.rules.overBudgetMonths;
 
   function buildRunStats(victory) {
     const s = S();
     const ledgers = s.stats.ledger.slice();
-    const savingsUSD = s.points * C.economy.usdPerPoint;
+    const savingsUSD = CS.rules.savingsUSD(s);
     let annual = null;
     if (victory && ledgers.length) {
       const best = ledgers.reduce((a, b) => (b.netUSD < a.netUSD ? b : a));
@@ -167,7 +161,8 @@
       victory, seed: s.seed,
       reason: victory ? null : s.stats.deathReason,
       reasonLine: victory ? (s.mode === 'quick' ? 'Quick Play cleared: one quarter under the ceiling.' : 'Twelve months under the ceiling.') : (s.death ? s.death.detail : ''),
-      points: s.points, savingsUSD, monthIndex: s.month.index, month: C.months[s.month.index].name,
+      points: s.points, savingsUSD, monthIndex: s.month.index, month: CS.rules.monthDef(s, s.month.index).name,
+      goalLine: CS.rules.goalOf(s).line, overBudgetMonths: overBudgetMonths(s),
       monthsCompleted: ledgers.length,
       forecast: Math.round(s.forecast.value), peakForecast: Math.round(s.forecast.peak),
       wastePct: Math.round(wasteShare(s) * 100), bodyLength: s.snake.segments.length,
@@ -195,7 +190,7 @@
     }
     return {
       event, month: m.name, monthIndex: s.month.index,
-      savingsUSD: s.points * C.economy.usdPerPoint,
+      savingsUSD: CS.rules.savingsUSD(s),
       forecastPct: Math.round(s.forecast.value), peakForecastPct: Math.round(s.forecast.peak),
       wastePct: Math.round(wasteShare(s) * 100), bodyLength: s.snake.segments.length,
       reason: event === 'game_over' ? s.stats.deathReason : null,
@@ -325,7 +320,17 @@
   }
   let quizNow = null, askedRun = new Set();
   function pickQuiz(s) {
-    // Due reviews from earlier runs come first (lowest box first), then the usual pick.
+    // First choice: a question about something the player picked up or avoided in the month that just ended.
+    const fits = CS.content.quizForMonth(s.month.met, s.settings.track, askedRun);
+    if (fits.length) {
+      const least = Math.min.apply(null, fits.map(q => s.quizAsked[q.lesson] || 0));
+      const tied = fits.filter(q => (s.quizAsked[q.lesson] || 0) === least);
+      quizNow = tied[Math.floor(Math.random() * tied.length)];
+      askedRun.add(quizNow);
+      quizView = shuffled(quizNow);
+      return { q: quizNow.q, options: quizView.options };
+    }
+    // Otherwise fall back to spaced review. Due reviews from earlier runs come first (lowest box first), then the usual pick.
     const due = dueReviews(s.settings.track).filter(q => !askedRun.has(q));
     if (due.length) {
       const r = memo();
@@ -357,9 +362,9 @@
     remember(q, right);
     s.quizAsked[q.lesson] = (s.quizAsked[q.lesson] || 0) + 1;
     s.quizTotal++;
-    if (right) { s.quizRight++; CS.rules.addPoints(s, 20); s.streak += 2; CS.audio.play('collect', { pitch: 1.6 }); }
+    if (right) { s.quizRight++; CS.rules.addPoints(s, 20, { bonus: 'quiz' }); s.streak += 2; CS.audio.play('collect', { pitch: 1.6 }); }
     else CS.audio.play('denied');
-    CS.screens.quizResult({ right, choice, answer: v.answer, why: q.why, no: !right && v.no ? v.no[choice] : null, bonus: right ? '+$200 and +2 streak' : '' });
+    CS.screens.quizResult({ right, choice, answer: v.answer, why: q.why, no: !right && v.no ? v.no[choice] : null, bonus: right ? '+20 points and +2 streak' : '' });
   }
 
   function continueFromInvoice() {
@@ -638,7 +643,7 @@
       const ms = S().mission;
       if (ms && !ms.done && ms.kinds.indexOf(item.kind) !== -1 && ++ms.got >= ms.need) {
         ms.done = true;
-        CS.rules.addPoints(S(), 50);
+        CS.rules.addPoints(S(), 50, { bonus: 'mission' });
         CS.audio.play('collect', { pitch: 1.8 });
         CS.toast.show('Mission complete: ' + ms.title + '. ' + ms.teach, { kind: 'ok', glyph: '◎' });
       }

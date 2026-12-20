@@ -28,14 +28,30 @@
     if (v !== prev) emit('forecast:change', { value: v, delta: v - prev });
   }
 
-  function addPoints(state, pts) {
+  // Dollar points (a pickup's savings) pay $10 each on the bill. Bonus points (opts.bonus = 'streak' | 'close' |
+  // 'mission' | 'boss' | 'quiz') only raise the score and never touch the dollar total. opts.src names the pickup.
+  function addPoints(state, pts, opts) {
     state.points += pts;
-    state.month.points += pts;
+    const m = state.month;
+    if (opts && opts.bonus) {
+      state.bonusPts += pts;
+      m.bonus += pts;
+      m.bonusBy[opts.bonus] = (m.bonusBy[opts.bonus] || 0) + pts;
+    } else {
+      m.points += pts;
+      pickOf(state, (opts && opts.src) || '_other').pts += pts;
+    }
   }
+  // Per-month tally of what the player picked up: the receipt prints one line per kind, built from this.
+  function pickOf(state, kind) {
+    return state.month.picks[kind] || (state.month.picks[kind] = { n: 0, pts: 0 });
+  }
+  const savingsUSD = state => (state.points - state.bonusPts) * C.economy.usdPerPoint;
 
   // Every item met is a lesson; the first encounter unlocks it in the Field Guide.
   function learn(state, kind) {
     const id = kind === 'data_charge' ? 'vpc_endpoint' : kind;
+    state.month.met[id] = true;                   // the end-of-month quiz asks about something met this month
     state.lastLesson = id;
     if (state.learned[id]) { state.learned[id]++; return; }
     state.learned[id] = 1;
@@ -52,11 +68,11 @@
   }
 
   // Append segments at the tail cell; they unstack one per tick as the body moves.
-  function grow(state, services, waste) {
+  function grow(state, services, waste, src) {
     const segs = state.snake.segments, tail = segs[segs.length - 1];
     const added = [];
     for (const service of services) {
-      const seg = { col: tail.col, row: tail.row, service, waste };
+      const seg = { col: tail.col, row: tail.row, service, waste, src, mi: state.month.index };   // src/mi: which pickup grew it, and when
       segs.push(seg);
       state.snake.prev.push({ col: tail.col, row: tail.row });
       added.push(seg);
@@ -103,13 +119,15 @@
     const tier = CS.content.streakTier(state.streak);
     if (tier && tier.at === state.streak) emit('streak:tier', { tier, streak: state.streak });
     const pts = Math.round(d.points * (tier ? tier.mult : 1));
-    addPoints(state, pts);
+    addPoints(state, d.points, { src: item.kind });                    // the dollars: what the item is worth
+    if (pts > d.points) addPoints(state, pts - d.points, { bonus: 'streak' });   // the streak multiplier is score only
+    pickOf(state, item.kind).n++;
     learn(state, item.kind);
     setForecast(state, state.forecast.value + d.forecast);
     state.stats.collected[item.kind] = (state.stats.collected[item.kind] || 0) + 1;
 
     if (d.body.deleteWaste) deleteWaste(state, d.body.deleteWaste);
-    if (item.grow.length) grow(state, item.grow, false);
+    if (item.grow.length) grow(state, item.grow, false, item.kind);
 
     if (d.riLockMs) {
       // SPEC asks for 10 free cells; at later Month speeds the lock covers more cells than that, so also require
@@ -121,7 +139,7 @@
         emit('ri:lock', { ms: d.riLockMs });
       } else emit('ri:skipped', {});
     }
-    emit('item:collect', { item, points: pts });
+    emit('item:collect', { item, points: d.points, bonus: pts - d.points });
     if (item.kind === 'vpc_endpoint') CS.entities.boss.endpointCollected(state);
     if (item.kind === 'lifecycle_policy') CS.entities.boss.purgeSnapshots(state, item);
   }
@@ -136,7 +154,8 @@
     state.monthSpikes++;
     setForecast(state, state.forecast.value + d.forecast);
     state.stats.spikes[item.kind] = (state.stats.spikes[item.kind] || 0) + 1;
-    grow(state, item.grow, true);
+    pickOf(state, item.kind).n++;
+    grow(state, item.grow, true, item.kind);
     emit('item:spike', { item, delta: d.forecast });
   }
 
@@ -160,7 +179,8 @@
         item.dodged = true;
         state.nearMiss[item.kind] = (state.nearMiss[item.kind] || 0) + 1;
         state.nearMissTotal++;
-        addPoints(state, 10);
+        addPoints(state, 10, { bonus: 'close' });
+        state.month.met[item.kind] = true;           // avoided this month: fair game for the quiz
         emit('near:miss', { item });
       }
       item.adj = d === 1;
@@ -293,6 +313,7 @@
   function startMonth(state, index) {
     state.month.index = index;
     state.month.points = 0;
+    state.month.bonus = 0; state.month.bonusBy = {}; state.month.picks = {}; state.month.met = {};
     state.time.monthMs = 0;
     state.time.acc = 0;
     state.snake.prev.forEach((p, i) => { p.col = state.snake.segments[i].col; p.row = state.snake.segments[i].row; });
@@ -310,12 +331,48 @@
     emit('month:start', { index });
   }
 
+  // Months that closed over budget. Grade S needs none.
+  const overBudgetMonths = state => state.stats.ledger.filter(l => l.netUSD > l.budgetUSD).length;
+  function gradeFor(state) {
+    const segs = state.snake.segments, w = segs.length ? segs.filter(x => x.waste).length / segs.length : 0, G = C.grades;
+    if (w < G.S.maxWaste && state.forecast.peak < G.S.maxPeakForecast && overBudgetMonths(state) === 0) return 'S';
+    if (w < G.A.maxWaste) return 'A';
+    if (w < G.B.maxWaste) return 'B';
+    return 'C';
+  }
+
+  // The one goal readout (HUD, invoice, results, share card): "$400 / $6,000", or "endpoints 2/5" in a boss month.
+  // Mode-aware because it reads monthDef, never C.months directly.
+  function goalOf(state, index) {
+    const i = index == null ? state.month.index : index;
+    const m = monthDef(state, i), usd = CS.util.fmtUSD;
+    const g = { name: m.name, full: m.full, boss: m.boss || null, advPts: m.pointsToAdvance || 0, progress: 0, goal: 0, text: '' };
+    if (g.advPts) {
+      g.goal = g.advPts * C.economy.usdPerPoint;
+      g.progress = Math.min(state.month.points, g.advPts) * C.economy.usdPerPoint;
+      g.text = usd(g.progress) + ' / ' + usd(g.goal);
+    } else if (m.boss === 'nat_beast') {
+      const b = state.boss, need = (b && b.toWin) || C.bosses.nat_beast.endpointsToWin || 5;
+      g.text = 'endpoints ' + Math.min((b && b.count) || 0, need) + '/' + need;
+    } else {
+      const b = state.boss, left = Math.max(0, ((b && b.surviveMs) || C.bosses.snapshot_hydra.surviveMs) - ((b && b.timerMs) || 0));
+      g.text = 'hold ' + Math.ceil(left / 1000) + 's';
+    }
+    g.line = g.name + '  ' + g.text;
+    return g;
+  }
+
+  // The month's bill as rows that add up exactly: net = baseline + the sum of the dollar rows below, nothing hidden.
+  // Usage a pickup grew this month prints on its own line next to the saving it came with (both are real money);
+  // usage that was already on the board prints per service. Bonus points are reported separately, never in dollars.
   function ledgerForMonth(state) {
-    const E = C.economy, m = C.months[state.month.index];
-    const units = {}, wasteUnitsBy = {};
+    const E = C.economy, m = monthDef(state, state.month.index), idx = state.month.index;
+    const units = {}, wasteUnitsBy = {}, carried = {}, fresh = {};
     for (const s of state.snake.segments) {
       units[s.service] = (units[s.service] || 0) + 1;
       if (s.waste) wasteUnitsBy[s.service] = (wasteUnitsBy[s.service] || 0) + 1;
+      if (s.src && s.mi === idx) { const f = fresh[s.src] || (fresh[s.src] = {}); f[s.service] = (f[s.service] || 0) + 1; }
+      else carried[s.service] = (carried[s.service] || 0) + 1;
     }
     const lines = C.serviceOrder.map(id => {
       const svc = C.services[id], u = units[id] || 0;
@@ -326,10 +383,27 @@
     const servicesUSD = lines.reduce((t, l) => t + l.usd, 0);
     const savingsUSD = state.month.points * E.usdPerPoint;
     const netUSD = servicesUSD + E.baselineUSD - savingsUSD;
+
+    const rows = [];
+    for (const id of C.serviceOrder) {
+      const svc = C.services[id], u = carried[id] || 0;
+      if (u) rows.push({ type: 'usage', service: id, glyph: svc.glyph, label: svc.label.toUpperCase(), units: u, usd: u * svc.unitUSD });
+    }
+    rows.push({ type: 'baseline', label: 'PLATFORM BASELINE', usd: E.baselineUSD });
+    const picks = state.month.picks, nameOf = k => k === '_other' ? 'Other savings' : k === 'snapshot_purge' ? 'Snapshots purged' : (C.items[k] ? C.items[k].name : k);
+    for (const k of Object.keys(picks)) {
+      const p = picks[k], name = nameOf(k), tag = p.n > 1 ? ' ×' + p.n : '';
+      for (const id of C.serviceOrder) {
+        const u = fresh[k] && fresh[k][id];
+        if (u) rows.push({ type: 'pickup-usage', item: k, service: id, glyph: C.services[id].glyph, label: C.services[id].label.toUpperCase() + ' usage', from: name + tag, units: u, usd: u * C.services[id].unitUSD });
+      }
+      if (p.pts) rows.push({ type: 'saving', item: k, label: name + tag, usd: -p.pts * E.usdPerPoint });
+    }
+    const bonus = { pts: state.month.bonus, parts: Object.assign({}, state.month.bonusBy) };
     const prev = state.stats.ledger[state.stats.ledger.length - 1];
     return {
-      month: m.name, monthIndex: state.month.index, monthFull: m.full, year: C.year, account: C.account,
-      lines, baselineUSD: E.baselineUSD, wasteUnits, wasteUSD, savingsUSD, netUSD, budgetUSD: E.budgetUSD,
+      month: m.name, monthIndex: idx, monthFull: m.full, year: C.year, account: C.account,
+      lines, rows, bonus, baselineUSD: E.baselineUSD, wasteUnits, wasteUSD, savingsUSD, netUSD, budgetUSD: E.budgetUSD,
       ratio: Math.round(netUSD / E.budgetUSD * 1000) / 1000,
       momPct: prev && prev.netUSD ? Math.round((netUSD - prev.netUSD) / Math.abs(prev.netUSD) * 1000) / 10 : null,
       prevMonth: prev ? prev.month : null,
@@ -340,6 +414,7 @@
 
   CS.rules = {
     step, tick, ledgerForMonth, monthDef, lastMonth, tickMsOf, assistOf,
-    collectItem, setForecast, addPoints, die, startMonth, endMonth, requestMonthEnd, deleteWaste,
+    collectItem, setForecast, addPoints, savingsUSD, goalOf, pickOf, gradeFor, overBudgetMonths,
+    die, startMonth, endMonth, requestMonthEnd, deleteWaste,
   };
 })();

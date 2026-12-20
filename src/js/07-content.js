@@ -456,9 +456,9 @@
     { title: 'Commit to your baseline', kinds: ['savings_plan', 'reserved_instance'], need: 2, teach: 'Savings Plans and RIs are the biggest single lever on steady compute.' },
     { title: 'Spring cleaning', kinds: ['zombie_cleanup', 'rightsizing', 'gp3_upgrade'], need: 3, teach: 'Clean up and rightsize first, then negotiate the rate.' },
     { title: 'Cheaper bytes', kinds: ['s3_tiering', 'gp3_upgrade'], need: 2, teach: 'Storage tiers and gp3 cut the bill with zero code changes.' },
-    { title: 'Every dollar has an owner', kinds: ['tag_fix'], need: 2, teach: 'Tags turn mystery charges into someone\'s to-do list.' },
+    { title: 'Tag two resources', kinds: ['tag_fix'], need: 2, teach: 'Tags turn mystery charges into someone\'s to-do list.' },
     { title: 'Cheaper compute', kinds: ['spot_instance', 'graviton'], need: 2, teach: 'Spot for restartable work and Graviton for the rest.' },
-    { title: 'Cut AI spend 30%', kinds: ['prompt_caching', 'batch_api'], need: 2, teach: 'Cache repeated input and batch anything that can wait.' },
+    { title: 'Two AI cost savers', kinds: ['prompt_caching', 'batch_api'], need: 2, teach: 'Cache repeated input and batch anything that can wait.' },
     { title: 'Right model, right size', kinds: ['model_routing', 'output_cap'], need: 2, teach: 'Small models for easy tasks, capped outputs for every task.' },
     { title: 'Never pay twice', kinds: ['response_cache', 'prompt_caching'], need: 2, teach: 'Cache answers and prompts: pay once for repeated work.' },
   ];
@@ -483,6 +483,8 @@
   // The 30-second knowledge check: one cloud rate lever, one usage lever, one AI lever.
   const CHECK_SET = [0, 5, 11];
   function quizFor(lessonId) { return QUIZ.filter(q => q.lesson === lessonId); }
+  // Questions about an item the player picked up or near-missed in the month that just ended (met: lesson id -> true).
+  function quizForMonth(met, track, skip) { return QUIZ.filter(q => met && met[q.lesson] && inTrack(q.lesson, track) && !(skip && skip.has(q))); }
 
   /* ---------------- humor: one-liners about what each trap actually costs (concept-tied, never random) ---------------- */
   const QUIPS = {
@@ -744,5 +746,5 @@
   ];
 
   CS.content = { tip, verdict, cfoLine, lore, glossary, howTo, lesson, lessonIds: LESSON_IDS, fact, quip, streakTier, rank, achievements: ACHIEVEMENTS,
-                 quiz: QUIZ, quizFor, checkSet: CHECK_SET.map(i => QUIZ[i]), todo, inTrack, topicOf, mission, calc: CALC };
+                 quiz: QUIZ, quizFor, quizForMonth, checkSet: CHECK_SET.map(i => QUIZ[i]), todo, inTrack, topicOf, mission, calc: CALC };
 })();

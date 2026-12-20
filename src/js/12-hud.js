@@ -74,7 +74,7 @@
     R.mHead.append(R.mLabel, R.mName, R.mLock);
     R.mSteps = h('div', 'm-steps');
     for (let i = 0; i < 6; i++) { const s = h('i'); R.steps.push(s); R.mSteps.append(s); }
-    R.mPts = h('span', 'm-pts', '0/1000');
+    R.mPts = h('span', 'm-pts', '$0 / $10,000');
     gMon.append(R.mHead, h('div', 'm-row', R.mSteps, R.mPts));
     R.month = gMon;
 
@@ -254,27 +254,22 @@
     syncMotion(state);
 
     // Savings
-    setSavings(state.points * C.economy.usdPerPoint);
+    setSavings(CS.rules.savingsUSD(state));
 
     // Month chip
-    const mc = CS.rules.monthDef(state, state.month.index) || C.months[0];   // mode-aware: Quick Play targets and boss month
+    const mc = CS.rules.goalOf(state);   // the one goal readout, mode-aware (Quick Play targets and boss month)
     put('mName', R.mName, mc.name);
-    const adv = mc.pointsToAdvance;
-    let filled, ptsText;
-    if (adv) {
-      const p = Math.min(Math.floor(state.month.points), adv);
-      filled = Math.min(6, Math.floor((p / adv) * 6));
-      ptsText = p + '/' + adv;
-    } else {
-      filled = Math.min(6, Math.floor(bossProgress(state.boss) * 6));
-      ptsText = 'BOSS';
-    }
+    const adv = mc.advPts;
+    let filled;
+    if (adv) filled = Math.min(6, Math.floor((Math.min(state.month.points, adv) / adv) * 6));
+    else filled = Math.min(6, Math.floor(bossProgress(state.boss) * 6));
+    const ptsText = mc.text;
     put('mPts', R.mPts, ptsText);
     if (last.steps !== filled) {
       last.steps = filled;
       for (let i = 0; i < 6; i++) R.steps[i].classList.toggle('on', i < filled);
     }
-    setAttr('mAria', R.month, 'aria-label', 'Month ' + mc.full + ', ' + (adv ? ptsText.replace('/', ' of ') + ' points' : 'boss month'));
+    setAttr('mAria', R.month, 'aria-label', 'Month ' + mc.full + ', ' + (adv ? ptsText.replace(' / ', ' of ') : 'boss month'));
     const lock = state.snake.lock;
     const lockText = lock && lock.active ? 'Committed ' + (Math.max(0, lock.remainingMs) / 1000).toFixed(1) + 's' : '';
     if (last.lock !== lockText) {

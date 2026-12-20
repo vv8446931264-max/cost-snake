@@ -43,6 +43,8 @@
 .rc-svc .rc-u { width: 9ch; text-align: right; }
 .rc-svc .rc-v { width: 9ch; text-align: right; }
 .rc-waste { color: color-mix(in srgb, var(--danger) 78%, var(--ink)); font-weight: 700; }
+.rc-memo { font-weight: 400; font-style: italic; opacity: 0.8; }   /* shown for context, not added into NET */
+.rc-from { padding-left: 1.2ch; }
 .rc-save { color: color-mix(in srgb, var(--ok) 52%, var(--ink)); font-weight: 700; }
 .rc-net { margin-top: 4px; padding-top: 4px; border-top: 1px dotted var(--ink); font-weight: 700; }
 .rc-up { color: color-mix(in srgb, var(--danger) 78%, var(--ink)); }

@@ -1398,18 +1398,25 @@
 
     step(row('rc-center rc-bold', cell(L.account || CS.CONFIG.account)));
     step(row(null, cell('BILLING PERIOD'), cell((L.month || '') + ' ' + (L.year || ''))));
+    // Every dollar row adds into NET. L.rows (from the rules) lists usage a pickup grew beside the saving it came with;
+    // older ledgers without rows fall back to the per-service lines and one savings line.
+    const rows = L.rows || (L.lines || []).map(ln => ({ type: 'usage', glyph: ln.glyph, label: ln.label, units: ln.units, usd: ln.usd }))
+      .concat([{ type: 'baseline', label: 'PLATFORM BASELINE', usd: L.baselineUSD },
+               { type: 'saving', label: 'SAVINGS CAPTURED', usd: -Math.abs(L.savingsUSD || 0) }]);
     let first = true;
-    (L.lines || []).forEach(ln => {
-      const r = row('rc-svc', cell(ln.glyph + ' ' + String(ln.label).toUpperCase(), 'rc-lbl'),
-        cell(plural(ln.units, 'unit', 'units'), 'rc-u'), cell(usd(ln.usd), 'rc-v'));
+    rows.forEach(rw => {
+      let r;
+      if (rw.type === 'usage') r = row('rc-svc', cell(rw.glyph + ' ' + String(rw.label).toUpperCase(), 'rc-lbl'), cell(plural(rw.units, 'unit', 'units'), 'rc-u'), cell(usd(rw.usd), 'rc-v'));
+      else if (rw.type === 'pickup-usage') r = row('rc-svc rc-from', cell(rw.glyph + ' ' + rw.label + ' · ' + rw.from, 'rc-lbl'), cell(plural(rw.units, 'unit', 'units'), 'rc-u'), cell('+' + usd(rw.usd), 'rc-v'));
+      else if (rw.type === 'baseline') r = row('rc-base', cell(rw.label), cell(usd(rw.usd)));
+      else r = row('rc-save', cell(rw.label), cell(usd(rw.usd)));
       step.apply(null, first ? [sep(), r] : [r]);
       first = false;
     });
-    step(row('rc-base', cell('PLATFORM BASELINE'), cell(usd(L.baselineUSD))));
-    step(sep(), row('rc-waste', cell('WASTE (' + plural(L.wasteUnits || 0, 'unit', 'units') + ')'), cell(usd(L.wasteUSD || 0))));
+    step(sep(), row('rc-waste rc-memo', cell('  of which WASTE (' + plural(L.wasteUnits || 0, 'unit', 'units') + ')'), cell(usd(L.wasteUSD || 0))));
     if (L.wasteHours) step(row('rc-fun', cell('  = ' + L.wasteHours.toLocaleString('en-US') + ' engineer-hours, gone'), cell('')));
-    step(row('rc-save', cell('SAVINGS CAPTURED'), cell(usd(-Math.abs(L.savingsUSD || 0)))));
     step(row('rc-net', cell('NET'), cell(usd(L.netUSD))));
+    if (L.bonus && L.bonus.pts) step(row('rc-memo rc-bonus', cell('  bonus points (score only, not dollars)'), cell('+' + L.bonus.pts + ' pts')));
     step(row(null, cell('BUDGET'), cell(usd(L.budgetUSD))));
     if (L.whatIf) step(row('rc-whatif', cell('WHAT-IF ' + L.whatIf.text), cell(usd(-L.whatIf.usd))));
     if (L.momPct != null && L.prevMonth) {
@@ -1821,6 +1828,7 @@
     const tiles = h('div', 'tiles');
     add(tiles, statTile('Savings', usd(d.savingsUSD || 0)), statTile('Month reached', d.month || '—'),
       statTile('Peak Forecast', Math.round(d.peakForecast || 0) + '%'), statTile('WASTE share', Math.round(d.wastePct || 0) + '%'));
+    const goalNote = h('p', 'end-foot mono', d.goalLine ? 'Goal when it ended: ' + d.goalLine : '');
     const cols = h('div', 'cols');
     cols.classList.add('cols-over');
     add(cols, donutPanel(d), learnPanel(d));
@@ -1840,7 +1848,7 @@
       add(tip, h('p', null, 'Next run: ' + d.deathTip.game));
       if (d.deathTip.trap) add(tip, h('p', null, 'Hit by ' + d.deathTip.trap + ' ' + d.deathTip.times + '×. In real life: ' + (d.deathTip.real || '')));
     }
-    add(card, banner, h('p', 'reason', d.reasonLine || ''), actions, tip, tiles, cols, cols2, footerSeed(d.seed));   // Play again sits right under the cause of death
+    add(card, banner, h('p', 'reason', d.reasonLine || ''), actions, tip, tiles, goalNote, cols, cols2, footerSeed(d.seed));   // Play again sits right under the cause of death
     body.append(card);
     footerQr(body);
   };
@@ -1952,6 +1960,10 @@
     const title = h('h2', 'banner is-win', 'ANNUAL REVIEW');
     title.id = tid;
     add(titles, title, h('p', 'reason', d.reasonLine || 'Twelve months under the ceiling.'));
+    if (d.grade) {
+      const n = d.overBudgetMonths || 0;
+      add(titles, h('p', 'reason mono', 'Over-budget months: ' + n + (n ? ' (grade S needs 0)' : ' (grade S needs 0, and you got there)')));
+    }
     add(head, titles);
     if (d.grade) {
       const g = h('div', 'grade-stamp grade-' + d.grade, d.grade);
