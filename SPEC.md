@@ -416,6 +416,21 @@ Service identity is never color alone: segments carry the glyph at 40% opacity, 
 
 Particle budgets: green collect 12, red hit 18, cleanup 30, write-off 6, Architect sweep 40, boss defeat 120, victory 300 over 3 s; pooled; never more than 400 alive; under reduced motion all counts × 0.2 and no shake.
 
+Motion table (presentation only: never moves a collision cell, never reads `CS.rng`, never feeds the rules). Durations are `CONFIG.fx.durMs` (= `--dur-1..4`); nothing during play runs past `--dur-4`. Code comments cite this table as "SPEC 6.5" / "motion table".
+
+| Event | Board | HUD | Sound (`CS.audio.play`) | Reduced motion |
+|---|---|---|---|---|
+| Item spawns | drops from 0.4 cell above, ease-out-back (≈ `--ease-spring`) over `--dur-3`, shadow grows in | none | `spawn` (pitch 1 saving or decoy, 0.75 trap, 1.5 rare; none for NAT trail dots) | `--dur-2` fade in place |
+| Saving eaten | chip squashes into the head over `--dur-1`, 12 particles | the signed amount lifts from the bite and flies to Savings (`--dur-4`); the counter holds until it lands, then counts up | `saveEat` | amount fades in at the counter over `--dur-2` |
+| Waste eaten | each new WASTE segment gets a `--danger` outline as it pushes out of the tail, one per tick | forecast meter (its % on phones) pulses once in `--danger` | `wasteEat` per segment | same |
+| Tail cut | freed segments lift 0.3 cell, tip 25°, curve to Savings in a 60 ms stagger; each freed cell keeps a `--ok` outline for `--dur-4` | each landing prints one line on a paper tape under Savings ("WASTE deleted · EC2"), tape hides 1.6 s after the last line | `tailCut`, then `lift()` (2 bars) | `--dur-2` fade at the counter; no tape feed slide |
+| Near miss (turned away from a cell that would have killed the head) | thin `--head` streak (dark-edged) through the avoided cell; a wall becomes a bar along that edge | none | `nearMiss`; tension 0.6 for 1.5 s | same |
+| Danger ahead (blocked cell within 3 moves on the heading) | that cell gets a `--danger` outline pulsing at ~2.5 Hz (a wall: an edge bar) | none | `danger` every 520 ms while it lasts; `setTension(1 / 0.7 / 0.4)` for 1 / 2 / 3 moves | steady outline |
+| Reservation lock | padlock drops onto the head (`--dur-3`); the lane ahead is lit `--warn` for the committed cells (at most `riRunwayCells`) | "Committed n.ns" chip | `latch` | padlock fades in |
+| Decoy eaten | chip flips edge-on to a red back over `--dur-3` | toast "Not a saving: …" with the item's tip | `decoyWrong` | same |
+| Month clears | board holds `fx.monthHoldMs` (200 ms) as a hit-stop; hovering pieces settle (also during any hit-stop or pause) | invoice opens after the hold | `monthCadence` | same |
+| Death | head crumples 30% into the obstacle over `fx.hitStopDeath`; existing hit-stop, shake and desaturation; the fatal cell keeps a `--danger` outline | cause (`death.detail`) in the banner pill for the whole death sequence | `cutMusic()` + `deathHit` | same, no shake |
+
 ### 6.5 Anti-slop rules
 
 No gradient text. No glow outside the four allowed places. No more than the three accent hues (Sonnet blue, Opus gold, danger red) plus the service palette. No decorative numbering. No emoji in the UI (glyphs are drawn text in the mono face). Consistent radii per element class. Buttons say what they do: "Start," "Resume," "Play again," "Download report," "Test connection," "Forget key." The same action keeps the same name on every screen.

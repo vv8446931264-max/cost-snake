@@ -1038,13 +1038,19 @@
     }
     // head: taller, its own piece, drawn last
     const d = (death && t0 > 0) ? U.clamp((t0 - (n - 1) * step) / DESAT_RAMP_MS, 0, 1) : 0;
-    const di = DIR_IDX[sn.dir] != null ? DIR_IDX[sn.dir] : 1;
+    const di = DIR_IDX[sn.dir] != null ? DIR_IDX[sn.dir] : 1, L = sn.lock, v = DIRS[sn.dir] || DIRS.right;
+    // Death: the head crumples 30% into the obstacle over fx.hitStopDeath (its front edge stays on the cell edge).
+    const dk = death ? Math.min(1, death.elapsedMs / FXC.hitStopDeath) * 0.3 : 0, hx = segX[0] + cell / 2, hy = segY[0] + cell / 2;
+    ctx.save();
+    ctx.translate(hx + v[0] * dk * cell / 2, hy + v[1] * dk * cell / 2);
+    ctx.scale(1 - dk * Math.abs(v[0]), 1 - dk * Math.abs(v[1]));
+    ctx.translate(-hx, -hy);
     blit(ctx, headBaseSprite(d > 0.5 ? 0 : glowIdx(state.forecast.value)), segX[0], segY[0]);
     if (d < 1) blit(ctx, headBodySprite(di, 0), segX[0], segY[0]);
     if (d > 0) { ctx.globalAlpha = d; blit(ctx, headBodySprite(di, 1), segX[0], segY[0]); ctx.globalAlpha = 1; }
+    ctx.restore();
     // Reservation lock: the lane ahead lights for the cells still committed (at most riRunwayCells) and the padlock
     // drops onto the head with --ease-spring over --dur-3 (reduced motion: a fade).
-    const L = sn.lock, v = DIRS[sn.dir];
     if (L && L.active) {
       const k = Math.min(1, (performance.now() - (lockT = lockT || performance.now())) / FXC.durMs.d3);
       ctx.fillStyle = T.warn; ctx.globalAlpha = 0.16;

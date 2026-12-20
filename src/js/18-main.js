@@ -759,9 +759,13 @@
       CS.toast.show(boss.id === 'nat_beast' ? 'VPC endpoints keep traffic off the NAT Gateway.' : 'Hydra contained. Lifecycle policies win.',
                     { kind: 'ok', glyph: boss.id === 'nat_beast' ? '⇄' : '♻︎' });
     });
-    on('death', ({ reason }) => {
+    on('death', () => {
       buzz([80, 50, 160]);
-      CS.audio.play(reason === 'BUDGET BREACHED' ? 'breach' : 'audit');
+      // Death: music cuts, one low hit, the fatal cell stays outlined, and the cause is named in one line.
+      CS.audio.cutMusic(); CS.audio.play('deathHit');
+      const s = S(), h = s.snake.segments[0], d = DV[s.snake.dir], f = CS.entities.inBoss(s.boss, h.col, h.row);
+      CS.effects.threat(f ? h.col : h.col + d[0], f ? h.row : h.row + d[1], 2);
+      CS.hud.banner(s.death.detail, deathTotalMs(s));
       CS.effects.hitStop(C.fx.hitStopDeath);
       CS.effects.flash('red');
       CS.effects.shake(...C.fx.shakeBig);
