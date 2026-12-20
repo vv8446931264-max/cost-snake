@@ -1,0 +1,130 @@
+/* 10-base.css — reset, app layout (CONTRACTS §2), typography, focus ring, shared controls.
+   Owner: S3. Colors come only from 00-tokens.css (derived shades use color-mix of tokens). */
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; height: 100%; background: var(--bg-0); }
+body {
+  color: var(--text-1);
+  font: 14px/1.45 var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+h1, h2, h3, h4, p, ul, ol, dl, dd, figure, table, fieldset { margin: 0; }
+fieldset { padding: 0; border: 0; min-width: 0; }
+ul, ol { padding: 0; list-style: none; }
+button, input, select, textarea { font: inherit; color: inherit; margin: 0; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+[hidden] { display: none !important; }
+a { color: var(--sonnet); }
+
+/* ---------- layout: header#hud / #bossbar / main#stage / #frame / #toasts / #screens ---------- */
+#app {
+  position: fixed; inset: 0;
+  display: flex; flex-direction: column;
+  background: var(--bg-0);
+  overflow: hidden;
+}
+#hud {
+  position: relative; z-index: var(--z-hud);
+  flex: 0 0 var(--hud-h); height: var(--hud-h);
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--hair);
+}
+#bossbar {
+  position: relative;
+  flex: 0 0 var(--bossbar-h); height: var(--bossbar-h);
+  overflow: hidden;
+}
+#stage {
+  position: relative;
+  flex: 1 1 auto; min-height: 0;
+  overflow: hidden;
+  background: var(--bg-0);
+}
+/* The renderer sets left/top/width/height inline (CSS px); only the positioning lives here. */
+#frame { position: absolute; }
+#frame > canvas {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  display: block;
+}
+#chart { z-index: var(--z-chart); }
+#game { z-index: var(--z-game); }
+/* Bottom-centre of the BOARD area (the frame minus the dollar-label gutter and the month-label strip),
+   24 px above the board's bottom edge. 44/28 at innerHeight >= 900, else 36/22 (CONFIG.grid). */
+#toasts {
+  position: absolute; z-index: var(--z-toasts);
+  left: 44px; right: 0; bottom: calc(28px + 24px);
+  display: flex; flex-direction: column; align-items: center; gap: var(--s-2);
+  pointer-events: none;
+}
+@media (max-height: 899px) {
+  #toasts { left: 36px; bottom: calc(22px + 24px); }
+}
+#screens {
+  position: fixed; inset: 0; z-index: var(--z-overlay);
+  pointer-events: none;
+}
+
+/* ---------- typography helpers ---------- */
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.label {
+  font: 600 12px/1.2 var(--font-ui);
+  text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--text-2);
+}
+.caption { font-size: 13px; color: var(--text-2); }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+
+/* ---------- focus ring: 2 px --sonnet, 2 px offset, on every focusable element, never removed ---------- */
+:focus { outline: 2px solid var(--sonnet); outline-offset: 2px; }
+
+/* ---------- shared controls ---------- */
+.kbd {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 22px; padding: 0 6px;
+  background: var(--bg-3); border: 1px solid var(--hair); border-radius: var(--r-chip);
+  color: var(--text-1);
+  font: 500 12px/1 var(--font-mono);
+}
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 40px; padding: 0 var(--s-4);
+  background: var(--bg-3); border: 1px solid var(--hair); border-radius: var(--r-chip);
+  color: var(--text-1);
+  font: 600 14px/1 var(--font-ui); letter-spacing: 0.01em; white-space: nowrap;
+  user-select: none;
+  transition: background-color 120ms, border-color 120ms, transform 120ms;
+}
+.btn:hover { border-color: var(--text-2); }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: 0.5; }
+.btn[data-key]::after {
+  content: attr(data-key);
+  padding: 3px 6px;
+  border: 1px solid currentColor; border-radius: var(--r-seg);
+  font: 500 12px/1 var(--font-mono);
+  opacity: 0.7;
+}
+.btn-primary { background: var(--text-1); border-color: var(--text-1); color: var(--bg-0); }
+.btn-primary:hover { border-color: var(--text-1); filter: brightness(0.9); }
+.btn-link {
+  padding: 2px 0; background: none; border: 0; border-radius: var(--r-seg);
+  color: var(--sonnet); font: inherit; text-decoration: underline; text-underline-offset: 3px;
+}
+.btn-link:hover { color: var(--text-1); }
+
+.card {
+  background: var(--bg-2);
+  border: 1px solid var(--hair);
+  border-radius: var(--r-card);
+}
+
+/* prefers-contrast: more removes glows (hairlines are already doubled in the tokens) */
+@media (prefers-contrast: more) {
+  .title, .banner-pill { text-shadow: none !important; box-shadow: none !important; }
+}

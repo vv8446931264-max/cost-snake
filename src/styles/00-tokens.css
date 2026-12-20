@@ -1,0 +1,57 @@
+/* Design tokens (SPEC 6.1, 6.2). Canvas code reads colors via CS.util.cssVar('--name'). */
+:root {
+  --bg-0: #0a0a1a;
+  --bg-1: #0f1024;
+  --bg-2: #15172e;
+  --bg-3: #1c1f3a;
+  --hair: rgba(255, 255, 255, 0.08);
+  --grid: rgba(78, 201, 255, 0.07);
+  --grid-major: rgba(78, 201, 255, 0.14);
+  --text-1: #e8ecf8;
+  --text-2: #9aa3c2;
+  --text-3: #5d6585;
+  --ok: #35e07a;
+  --warn: #ffb020;
+  --danger: #ff3b5c;
+  --ceiling: #ff3b5c;
+  --sonnet: #4fa3ff;
+  --opus: #f5c451;
+  --svc-ec2: #ff9f43;
+  --svc-s3: #3ddc84;
+  --svc-rds: #4f8cff;
+  --svc-lambda: #b57bff;
+  --svc-eks: #2dd4bf;
+  --svc-ai: #ff7ac6;
+  --paper: #f3efe4;
+  --ink: #1b1b1b;
+  --hatch: rgba(255, 59, 92, 0.10);
+  --waste-stripe: rgba(255, 59, 92, 0.55);
+
+  --r-seg: 2px; --r-chip: 4px; --r-card: 8px; --r-receipt: 12px;
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px;
+  --glow-ceiling: 12px; --glow-head: 10px; --glow-sat: 8px; --glow-title: 16px;
+
+  --z-chart: 0; --z-game: 1; --z-hud: 2; --z-toasts: 3; --z-overlay: 4; --z-settings: 5; --z-crash: 6;
+
+  --hud-h: 60px;
+  --bossbar-h: 28px;
+
+  --font-display: "Segoe UI Variable Display", "SF Pro Display", "Helvetica Neue", Inter, system-ui, sans-serif;
+  --font-ui: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Mono", "SF Mono", "JetBrains Mono", Consolas, "Liberation Mono", Menlo, monospace;
+
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-quad: cubic-bezier(0.55, 0.085, 0.68, 0.53);
+}
+@media (max-height: 899px) { :root { --hud-h: 56px; } }
+@media (prefers-contrast: more) { :root { --hair: rgba(255, 255, 255, 0.16); --grid: rgba(78, 201, 255, 0.14); --grid-major: rgba(78, 201, 255, 0.28); } }
+
+/* Colorblind-safe palette (Settings → Colors): blue savings, vermillion spend, distinguishable for red-green CVD. */
+:root[data-cvd="1"] {
+  --ok: #3aa0ff;
+  --danger: #ff6a2b;
+  --ceiling: #ff6a2b;
+  --hatch: rgba(255, 106, 43, 0.12);
+  --waste-stripe: rgba(255, 106, 43, 0.6);
+  --svc-s3: #8fd3ff;
+}

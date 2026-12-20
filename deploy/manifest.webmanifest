@@ -1,0 +1,14 @@
+{
+  "name": "COST SNAKE: Learn to Cut Cloud and AI Costs",
+  "short_name": "Cost Snake",
+  "description": "Snake, but the snake is your cloud bill. Learn how companies cut AWS and AI costs in a 2-minute game.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#0a0a1a",
+  "theme_color": "#0a0a1a",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

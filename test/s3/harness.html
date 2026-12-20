@@ -1,0 +1,3136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>COST SNAKE: Opus vs Sonnet Edition</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230a0a1a'/%3E%3Cpath d='M4 10h24' stroke='%23ff3b5c' stroke-width='2' stroke-dasharray='4 3'/%3E%3Crect x='6' y='18' width='6' height='6' rx='1' fill='%23ff9f43'/%3E%3Crect x='13' y='18' width='6' height='6' rx='1' fill='%234f8cff'/%3E%3Crect x='20' y='18' width='6' height='6' rx='1' fill='%2335e07a'/%3E%3C/svg%3E">
+<style>
+/* Design tokens (SPEC 6.1, 6.2). Canvas code reads colors via CS.util.cssVar('--name'). */
+:root {
+  --bg-0: #0a0a1a;
+  --bg-1: #0f1024;
+  --bg-2: #15172e;
+  --bg-3: #1c1f3a;
+  --hair: rgba(255, 255, 255, 0.08);
+  --grid: rgba(78, 201, 255, 0.07);
+  --grid-major: rgba(78, 201, 255, 0.14);
+  --text-1: #e8ecf8;
+  --text-2: #9aa3c2;
+  --text-3: #5d6585;
+  --ok: #35e07a;
+  --warn: #ffb020;
+  --danger: #ff3b5c;
+  --ceiling: #ff3b5c;
+  --sonnet: #4fa3ff;
+  --opus: #f5c451;
+  --svc-ec2: #ff9f43;
+  --svc-s3: #3ddc84;
+  --svc-rds: #4f8cff;
+  --svc-lambda: #b57bff;
+  --svc-eks: #2dd4bf;
+  --paper: #f3efe4;
+  --ink: #1b1b1b;
+  --hatch: rgba(255, 59, 92, 0.10);
+  --waste-stripe: rgba(255, 59, 92, 0.55);
+
+  --r-seg: 2px; --r-chip: 4px; --r-card: 8px; --r-receipt: 12px;
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px;
+  --glow-ceiling: 12px; --glow-head: 10px; --glow-sat: 8px; --glow-title: 16px;
+
+  --z-chart: 0; --z-game: 1; --z-hud: 2; --z-toasts: 3; --z-overlay: 4; --z-settings: 5; --z-crash: 6;
+
+  --hud-h: 60px;
+  --bossbar-h: 28px;
+
+  --font-display: "Segoe UI Variable Display", "SF Pro Display", "Helvetica Neue", Inter, system-ui, sans-serif;
+  --font-ui: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Mono", "SF Mono", "JetBrains Mono", Consolas, "Liberation Mono", Menlo, monospace;
+
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-quad: cubic-bezier(0.55, 0.085, 0.68, 0.53);
+}
+@media (max-height: 899px) { :root { --hud-h: 56px; } }
+@media (prefers-contrast: more) { :root { --hair: rgba(255, 255, 255, 0.16); --grid: rgba(78, 201, 255, 0.14); --grid-major: rgba(78, 201, 255, 0.28); } }
+
+/* 10-base.css — reset, app layout (CONTRACTS §2), typography, focus ring, shared controls.
+   Owner: S3. Colors come only from 00-tokens.css (derived shades use color-mix of tokens). */
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; height: 100%; background: var(--bg-0); }
+body {
+  color: var(--text-1);
+  font: 14px/1.45 var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+h1, h2, h3, h4, p, ul, ol, dl, dd, figure, table, fieldset { margin: 0; }
+fieldset { padding: 0; border: 0; min-width: 0; }
+ul, ol { padding: 0; list-style: none; }
+button, input, select, textarea { font: inherit; color: inherit; margin: 0; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+[hidden] { display: none !important; }
+a { color: var(--sonnet); }
+
+/* ---------- layout: header#hud / #bossbar / main#stage / #frame / #toasts / #screens ---------- */
+#app {
+  position: fixed; inset: 0;
+  display: flex; flex-direction: column;
+  background: var(--bg-0);
+  overflow: hidden;
+}
+#hud {
+  position: relative; z-index: var(--z-hud);
+  flex: 0 0 var(--hud-h); height: var(--hud-h);
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--hair);
+}
+#bossbar {
+  position: relative;
+  flex: 0 0 var(--bossbar-h); height: var(--bossbar-h);
+  overflow: hidden;
+}
+#stage {
+  position: relative;
+  flex: 1 1 auto; min-height: 0;
+  overflow: hidden;
+  background: var(--bg-0);
+}
+/* The renderer sets left/top/width/height inline (CSS px); only the positioning lives here. */
+#frame { position: absolute; }
+#frame > canvas {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  display: block;
+}
+#chart { z-index: var(--z-chart); }
+#game { z-index: var(--z-game); }
+/* Bottom-centre of the BOARD area (the frame minus the dollar-label gutter and the month-label strip),
+   24 px above the board's bottom edge. 44/28 at innerHeight >= 900, else 36/22 (CONFIG.grid). */
+#toasts {
+  position: absolute; z-index: var(--z-toasts);
+  left: 44px; right: 0; bottom: calc(28px + 24px);
+  display: flex; flex-direction: column; align-items: center; gap: var(--s-2);
+  pointer-events: none;
+}
+@media (max-height: 899px) {
+  #toasts { left: 36px; bottom: calc(22px + 24px); }
+}
+#screens {
+  position: fixed; inset: 0; z-index: var(--z-overlay);
+  pointer-events: none;
+}
+
+/* ---------- typography helpers ---------- */
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.label {
+  font: 600 12px/1.2 var(--font-ui);
+  text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--text-2);
+}
+.caption { font-size: 13px; color: var(--text-2); }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+
+/* ---------- focus ring: 2 px --sonnet, 2 px offset, on every focusable element, never removed ---------- */
+:focus { outline: 2px solid var(--sonnet); outline-offset: 2px; }
+
+/* ---------- shared controls ---------- */
+.kbd {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 22px; padding: 0 6px;
+  background: var(--bg-3); border: 1px solid var(--hair); border-radius: var(--r-chip);
+  color: var(--text-1);
+  font: 500 12px/1 var(--font-mono);
+}
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 40px; padding: 0 var(--s-4);
+  background: var(--bg-3); border: 1px solid var(--hair); border-radius: var(--r-chip);
+  color: var(--text-1);
+  font: 600 14px/1 var(--font-ui); letter-spacing: 0.01em; white-space: nowrap;
+  user-select: none;
+  transition: background-color 120ms, border-color 120ms, transform 120ms;
+}
+.btn:hover { border-color: var(--text-2); }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: 0.5; }
+.btn[data-key]::after {
+  content: attr(data-key);
+  padding: 3px 6px;
+  border: 1px solid currentColor; border-radius: var(--r-seg);
+  font: 500 12px/1 var(--font-mono);
+  opacity: 0.7;
+}
+.btn-primary { background: var(--text-1); border-color: var(--text-1); color: var(--bg-0); }
+.btn-primary:hover { border-color: var(--text-1); filter: brightness(0.9); }
+.btn-link {
+  padding: 2px 0; background: none; border: 0; border-radius: var(--r-seg);
+  color: var(--sonnet); font: inherit; text-decoration: underline; text-underline-offset: 3px;
+}
+.btn-link:hover { color: var(--text-1); }
+
+.card {
+  background: var(--bg-2);
+  border: 1px solid var(--hair);
+  border-radius: var(--r-card);
+}
+
+/* prefers-contrast: more removes glows (hairlines are already doubled in the tokens) */
+@media (prefers-contrast: more) {
+  .title, .banner-pill { text-shadow: none !important; box-shadow: none !important; }
+}
+
+/* 20-hud.css — the HUD bar (#hud), key chips, agent chips, icon buttons, boss bar, banner pill, toasts.
+   HUD text is --text-1 / --text-2 on --bg-2 (>= 4.5:1). --text-3 is never used for HUD text. */
+
+#hud {
+  display: flex; align-items: center; gap: var(--s-4);
+  padding: 0 var(--s-4);
+  font-family: var(--font-ui);
+}
+@media (max-width: 1499px) {
+  #hud { gap: var(--s-3); padding: 0 var(--s-3); }
+}
+.hud-group {
+  display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  flex: 0 0 auto; min-width: 0;
+}
+.hud-label {
+  font: 600 12px/1.2 var(--font-ui);
+  text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--text-2); white-space: nowrap;
+}
+.hud-val {
+  font: 600 18px/1.2 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-1); white-space: nowrap;
+}
+
+/* Savings */
+.g-savings { min-width: 92px; }
+
+/* Month chip */
+.g-month { width: 124px; }
+.m-head { display: flex; align-items: baseline; gap: var(--s-2); height: 15px; }
+.m-name { font: 700 13px/1 var(--font-mono); color: var(--text-1); letter-spacing: 0.04em; }
+.m-lock { font: 600 12px/1.2 var(--font-ui); color: var(--warn); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.m-head.is-locked .m-label, .m-head.is-locked .m-name { display: none; }
+.m-row { display: flex; align-items: center; gap: var(--s-2); height: 22px; }
+.m-steps { display: flex; gap: 2px; flex: 0 0 auto; }
+.m-steps i { display: block; width: 8px; height: 8px; background: var(--bg-3); border-radius: var(--r-seg); }
+.m-steps i.on { background: var(--ok); }
+.m-head.is-locked ~ .m-row .m-steps i.on { background: var(--warn); }
+.m-pts { font: 500 12px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-2); white-space: nowrap; }
+
+/* Spend Forecast meter: 240 px, 3-stop ramp, tick at the ceiling height */
+.g-forecast { width: 240px; }
+.f-head { display: flex; align-items: baseline; justify-content: space-between; height: 15px; }
+.f-pct { font: 700 13px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ok); }
+.f-pct.is-warn { color: var(--warn); }
+.f-pct.is-danger { color: var(--danger); }
+.f-meter {
+  --amber-at: 40%; --red-at: 75%;
+  position: relative; width: 240px; height: 8px; margin: 7px 0;
+  background: var(--bg-3); border-radius: var(--r-seg);
+}
+.f-fill {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 0;
+  border-radius: var(--r-seg);
+  background: linear-gradient(90deg,
+    var(--ok) 0, var(--ok) var(--amber-at),
+    var(--warn) var(--amber-at), var(--warn) var(--red-at),
+    var(--danger) var(--red-at), var(--danger) 100%);
+  background-size: 240px 100%; background-repeat: no-repeat;
+}
+.f-tick {
+  position: absolute; top: -4px; bottom: -4px; left: 0; width: 2px; margin-left: -1px;
+  background: var(--text-1); border-radius: 1px;
+}
+
+/* Tokens */
+.g-tokens { min-width: 56px; }
+.t-row { display: flex; align-items: center; gap: var(--s-1); }
+.x2 {
+  padding: 2px 5px; border-radius: var(--r-chip);
+  background: var(--opus); color: var(--bg-0);
+  font: 700 12px/1 var(--font-mono);
+}
+
+/* Key chips */
+.g-keys { flex-direction: row; align-items: center; gap: 6px; }
+.key-chip {
+  --model: var(--sonnet);
+  display: flex; align-items: center; gap: 8px;
+  height: 40px; padding: 0 10px 0 8px;
+  background: var(--bg-3); border: 1px solid var(--hair); border-radius: var(--r-chip);
+  white-space: nowrap;
+  transition: opacity 120ms, border-color 120ms;
+}
+.key-chip.k-opus { --model: var(--opus); }
+.key-chip .k-key {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px;
+  border: 1px solid var(--model); border-radius: var(--r-seg);
+  color: var(--model);
+  font: 700 12px/1 var(--font-mono);
+}
+.k-body { display: flex; flex-direction: column; gap: 1px; }
+.k-top { display: flex; align-items: baseline; gap: 6px; font: 600 13px/1.2 var(--font-ui); color: var(--text-1); }
+.k-cost { font: 700 12px/1.2 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--model); }
+.k-next { font: 500 12px/1.2 var(--font-ui); color: var(--text-2); }
+.key-chip.is-ready { border-color: var(--model); }
+.key-chip.is-disabled { opacity: 0.5; }
+.key-chip.pulse { animation: key-pulse 1.2s ease-out infinite; }
+.rm .key-chip.pulse { animation: none; border-color: var(--model); border-width: 2px; padding: 0 9px 0 7px; }
+.key-chip.shake { animation: key-shake 200ms linear; }
+.rm .key-chip.shake { animation: key-deny 200ms linear; }
+@keyframes key-pulse {
+  0% { box-shadow: 0 0 0 0 var(--model); }
+  70% { box-shadow: 0 0 0 6px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+@keyframes key-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+@keyframes key-deny {
+  0%, 100% { border-color: var(--hair); }
+  50% { border-color: var(--danger); }
+}
+
+/* Agent chips (up to 3) */
+.g-agents { flex: 1 1 0; flex-direction: row; align-items: center; justify-content: flex-end; gap: var(--s-2); }
+.agent-chip {
+  --model: var(--sonnet);
+  position: relative;
+  display: flex; align-items: center; gap: 6px;
+  height: 40px; padding: 0 8px 0 4px;
+  background: var(--bg-3); border: 1px solid var(--hair); border-radius: var(--r-chip);
+  color: var(--model); white-space: nowrap; min-width: 0;
+}
+.agent-chip.a-opus { --model: var(--opus); }
+.a-ringbox { position: relative; width: 28px; height: 28px; flex: 0 0 28px; }
+.a-ring { display: block; width: 28px; height: 28px; transform: rotate(-90deg); }
+.ring-track { fill: none; stroke: var(--hair); stroke-width: 3; }
+.ring-arc { fill: none; stroke: var(--model); stroke-width: 3; stroke-linecap: butt; }
+.ring-dot { fill: var(--model); opacity: 0.2; }
+.ring-dot.on { opacity: 1; }
+.a-ring .ring-dots { display: none; }
+.agent-chip.is-deploying .ring-arc, .agent-chip.is-deploying .ring-track { display: none; }
+.agent-chip.is-deploying .ring-dots { display: inline; }
+.a-init {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font: 700 12px/1 var(--font-mono); color: var(--model);
+}
+.a-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.a-label { max-width: 112px; overflow: hidden; text-overflow: ellipsis; font: 600 12px/1.2 var(--font-ui); color: var(--model); }
+.a-time { font: 500 12px/1.2 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-2); }
+
+/* Icon buttons (mute, settings) */
+.g-icons { flex-direction: row; align-items: center; gap: var(--s-1); margin-left: auto; }
+.g-agents + .g-icons { margin-left: 0; }
+.icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; padding: 0;
+  background: transparent; border: 1px solid var(--hair); border-radius: var(--r-chip);
+  color: var(--text-2);
+  transition: background-color 120ms, color 120ms;
+}
+.icon-btn:hover { background: var(--bg-3); color: var(--text-1); }
+.icon-btn svg { display: block; width: 18px; height: 18px; }
+.icon-btn.is-muted .i-on { display: none; }
+.icon-btn:not(.is-muted) .i-off { display: none; }
+
+/* HUD banner pill ("Cost anomaly detected"): hangs below the HUD bar in the boss-bar band */
+.banner-pill {
+  position: absolute; left: 50%; top: 100%; z-index: 1;
+  transform: translateX(-50%);
+  margin-top: 3px; padding: 0 var(--s-3); height: 22px;
+  display: inline-flex; align-items: center;
+  background: var(--danger); color: var(--bg-0);
+  border-radius: 11px;
+  font: 700 12px/1 var(--font-ui); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap;
+  opacity: 0; visibility: hidden;
+  transition: opacity 150ms linear, visibility 0s linear 150ms;
+  pointer-events: none;
+}
+.banner-pill.show { opacity: 1; visibility: visible; transition-delay: 0s; }
+
+/* Boss bar (#bossbar) */
+.boss { position: relative; display: flex; align-items: center; height: 100%; padding: 0 var(--s-4); }
+@media (max-width: 1499px) { .boss { padding: 0 var(--s-3); } }
+.boss-text {
+  font: 600 12px/1 var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--text-1); white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.boss-text .mono { letter-spacing: 0.04em; }
+.boss.is-done .boss-text { color: var(--ok); }
+.boss-track { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--bg-3); }
+.boss-fill { display: block; height: 100%; width: 0; background: var(--danger); }
+.boss.is-done .boss-fill { background: var(--ok); }
+
+/* ---------- Toasts ---------- */
+.toast {
+  display: flex; align-items: center; gap: var(--s-3);
+  max-width: min(560px, calc(100% - 32px));
+  padding: 10px var(--s-4) 10px var(--s-3);
+  background: var(--bg-2);
+  border: 1px solid var(--hair); border-left: 3px solid var(--text-2); border-radius: var(--r-chip);
+  color: var(--text-1);
+  font: 14px/1.35 var(--font-ui);
+  opacity: 0; transform: translateY(8px);
+  transition: opacity 200ms var(--ease-out-quint), transform 200ms var(--ease-out-quint);
+}
+.toast.toast-ok { border-left-color: var(--ok); }
+.toast.toast-danger { border-left-color: var(--danger); }
+.toast.in { opacity: 1; transform: none; }
+.toast.out { opacity: 0; transform: none; transition: opacity 200ms linear; }
+.toast.rm { transform: none; transition: opacity 200ms linear; }
+.toast-glyph {
+  flex: 0 0 auto; min-width: 1.2em; text-align: center;
+  font: 700 16px/1 var(--font-mono); color: var(--text-2);
+}
+.toast-ok .toast-glyph { color: var(--ok); }
+.toast-danger .toast-glyph { color: var(--danger); }
+
+/* 30-screens.css — every screen rendered into #screens (SPEC 5.1, 5.3, 5.4, 5.6-5.9). Owner: S3.
+   Structure: section.scr > .scr-dim (backdrop, fades) + .scr-body (content, rises). Colors come from tokens only. */
+
+/* ---------- screen shell + enter/exit motion (SPEC 6.4) ---------- */
+.scr { position: absolute; inset: 0; pointer-events: auto; }
+.scr-dim { position: absolute; inset: 0; animation: scr-fade-in 200ms linear both; }
+.scr-body {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  padding: var(--s-4);
+  animation: scr-rise 400ms var(--ease-out-quint) both;
+}
+.scr.leaving { pointer-events: none; animation: scr-fade-out 200ms var(--ease-in-quad) both; }
+.scr.rm .scr-body { animation: scr-fade-in 150ms linear both; }
+.scr.rm .scr-dim { animation-duration: 150ms; }
+.scr.rm.leaving { animation-duration: 150ms; animation-timing-function: linear; }
+@keyframes scr-rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+@keyframes scr-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes scr-fade-out { from { opacity: 1; } to { opacity: 0; } }
+
+/* Backdrops: Start is transparent so the attract canvas shows through; Pause dims the board 60%. */
+.scr-start .scr-dim { background: transparent; }
+.scr-pause .scr-dim { background: color-mix(in srgb, var(--bg-0) 60%, transparent); }
+.scr-settings .scr-dim, .scr-howto .scr-dim { background: color-mix(in srgb, var(--bg-0) 72%, transparent); }
+.scr-smallscreen .scr-dim { background: color-mix(in srgb, var(--bg-0) 92%, transparent); }
+.scr-gameover .scr-dim, .scr-victory .scr-dim { background: color-mix(in srgb, var(--bg-0) 78%, transparent); }
+.scr-crash .scr-dim { background: var(--bg-0); }
+
+.scr-card {
+  width: min(var(--card-w, 560px), 100%);
+  max-height: 100%; overflow: auto;
+  padding: var(--s-5);
+  display: flex; flex-direction: column; gap: var(--s-4);
+  scrollbar-width: thin; scrollbar-color: var(--bg-3) transparent;
+}
+.panel-title { font: 700 28px/1.15 var(--font-display); letter-spacing: -0.02em; color: var(--text-1); }
+.label.legend-sub { margin-top: var(--s-1); }
+.btn-row { display: flex; flex-wrap: wrap; gap: var(--s-3); }
+.btn-row-start { justify-content: flex-start; }
+.note { font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.panel { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+
+/* kbd strip */
+.keystrip { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); }
+.ks { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--text-2); font-size: 13px; }
+
+/* ---------- Start ---------- */
+.scr-start .scr-body { justify-content: flex-start; padding-left: 12vw; padding-right: var(--s-5); }
+.start-hero { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); max-width: 760px; }
+.eyebrow { color: var(--text-2); }
+.title {
+  font: 700 64px/1 var(--font-display); letter-spacing: -0.02em; color: var(--text-1);
+  text-shadow: 0 0 var(--glow-title) color-mix(in srgb, var(--sonnet) 40%, transparent);
+}
+.subtitle { font-size: 20px; line-height: 1.3; color: var(--text-1); }
+.sub-opus { color: var(--opus); font-weight: 600; }
+.sub-sonnet { color: var(--sonnet); font-weight: 600; }
+.tagline { font-size: 16px; color: var(--text-2); }
+.start-hero .keystrip { margin-top: var(--s-2); }
+.start-actions { display: flex; flex-wrap: wrap; gap: var(--s-3); margin-top: var(--s-4); }
+.start-hint {
+  display: flex; align-items: center; gap: var(--s-4); margin-top: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  background: var(--bg-2); border: 1px solid var(--hair); border-left: 3px solid var(--ok); border-radius: var(--r-chip);
+  font-size: 13px; color: var(--text-1);
+}
+.start-foot {
+  position: absolute; left: 12vw; right: var(--s-5); bottom: var(--s-5);
+  max-width: 900px; font-size: 12px; line-height: 1.5; color: var(--text-2);
+}
+
+/* ---------- Pause ---------- */
+.pause-card { --card-w: 620px; }
+.legend { display: flex; flex-direction: column; gap: var(--s-2); }
+.legend-len { font-size: 14px; color: var(--text-1); }
+.ow { display: flex; gap: var(--s-5); font-size: 14px; }
+.ow b { font-size: 20px; }
+.ow-opt b { color: var(--ok); }
+.ow-waste b { color: var(--danger); }
+.ow-bar { display: flex; height: 8px; border-radius: var(--r-seg); overflow: hidden; background: var(--bg-3); }
+.ow-bar-opt { background: var(--ok); }
+.ow-bar-waste {
+  background: repeating-linear-gradient(45deg, var(--danger) 0 3px, var(--waste-stripe) 3px 6px);
+}
+.stack { display: flex; gap: 2px; height: 14px; }
+.stack i { display: block; min-width: 3px; border-radius: var(--r-seg); }
+.svc-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--s-1) var(--s-4); }
+.svc-item { display: flex; align-items: baseline; gap: var(--s-2); font-size: 13px; color: var(--text-1); }
+.svc-glyph { width: 1.2em; text-align: center; font-size: 14px; }
+.svc-name { flex: 1; }
+.svc-pct { color: var(--text-2); }
+.controls { padding-top: var(--s-3); border-top: 1px solid var(--hair); }
+
+/* ---------- Settings / How to play / Small screen / Crash ---------- */
+.settings-card { --card-w: 600px; }
+.set-sec { display: flex; flex-direction: column; gap: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--hair); }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); min-height: 40px; }
+.set-row-stack { flex-direction: column; align-items: stretch; gap: var(--s-2); }
+.set-name { font-size: 14px; color: var(--text-1); }
+.btn.toggle { min-width: 84px; }
+.btn.toggle[aria-checked="true"] { border-color: var(--ok); color: var(--ok); }
+.vol-wrap { display: flex; align-items: center; gap: var(--s-3); }
+.range { width: 220px; accent-color: var(--sonnet); }
+.vol-out { width: 4ch; text-align: right; color: var(--text-2); font-size: 13px; }
+.seg { display: inline-flex; border: 1px solid var(--hair); border-radius: var(--r-chip); overflow: hidden; background: var(--bg-3); }
+.seg-btn {
+  min-height: 36px; padding: 0 var(--s-3);
+  background: transparent; border: 0; border-right: 1px solid var(--hair);
+  color: var(--text-2); font: 600 13px/1 var(--font-ui);
+  transition: background-color 120ms, color 120ms;
+}
+.seg-btn:last-child { border-right: 0; }
+.seg-btn:hover { color: var(--text-1); }
+.seg-btn[aria-checked="true"] { background: var(--text-1); color: var(--bg-0); }
+.key-row { display: flex; gap: var(--s-2); }
+.field {
+  flex: 1; min-width: 0; height: 40px; padding: 0 var(--s-3);
+  background: var(--bg-3); border: 1px solid var(--hair); border-radius: var(--r-chip);
+  color: var(--text-1); font-size: 13px;
+}
+.field::placeholder { color: var(--text-2); opacity: 1; }
+.status { font-size: 13px; color: var(--text-2); text-align: right; }
+.status.is-ok { color: var(--ok); }
+.status.is-err { color: var(--danger); }
+
+.howto-card { --card-w: 560px; }
+.howto-list { display: flex; flex-direction: column; gap: var(--s-3); }
+.howto-item { display: flex; align-items: baseline; gap: var(--s-4); font-size: 14px; line-height: 1.45; }
+.howto-glyph { flex: 0 0 76px; text-align: right; color: var(--sonnet); font-size: 14px; white-space: nowrap; }
+.howto-text { color: var(--text-1); }
+.howto-card > .btn:not(.btn-primary) { align-self: flex-start; }
+.glossary { display: grid; grid-template-columns: max-content 1fr; gap: var(--s-2) var(--s-4); font-size: 13px; line-height: 1.45; }
+.glossary dt { color: var(--text-1); font-weight: 600; }
+.glossary dd { margin: 0; color: var(--text-2); }
+
+.small-card { --card-w: 480px; align-items: flex-start; }
+.small-card .panel-title { font-size: 22px; }
+.crash-card { --card-w: 720px; }
+.crash-msg {
+  max-height: 40vh; overflow: auto; padding: var(--s-3);
+  background: var(--bg-0); border: 1px solid var(--hair); border-radius: var(--r-chip);
+  font-size: 13px; line-height: 1.5; color: var(--text-2); white-space: pre-wrap; word-break: break-word;
+}
+.crash-card .btn { align-self: flex-start; }
+
+/* ---------- Game over / Victory ---------- */
+.end-card { --card-w: 640px; gap: var(--s-3); }
+.win-card { --card-w: 880px; }
+.banner { font: 700 40px/1.1 var(--font-display); letter-spacing: -0.02em; }
+.banner.is-breach { color: var(--danger); }
+.banner.is-audit { color: var(--warn); }
+.banner.is-win { color: var(--text-1); }
+.reason { font-size: 13px; color: var(--text-2); }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s-2); }
+.tiles-5 { grid-template-columns: repeat(5, 1fr); }
+.tile {
+  display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  padding: var(--s-2) var(--s-3);
+  background: var(--bg-3); border: 1px solid var(--hair); border-radius: var(--r-chip);
+}
+.tile-val { font-size: 18px; font-weight: 600; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile-label { font: 600 12px/1.2 var(--font-ui); text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-2); }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); align-items: start; }
+.cols-win { grid-template-columns: 440px 1fr; }
+.cols-over { grid-template-columns: 296px 1fr; }
+.cols-cfo { align-items: stretch; }
+
+.donut { position: relative; width: 160px; height: 160px; align-self: center; }
+.donut canvas { display: block; }
+.donut-center {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  pointer-events: none;
+}
+.donut-center b { font-size: 28px; line-height: 1; color: var(--text-1); }
+.donut-center span { font-size: 12px; color: var(--text-2); }
+.donut-row { display: flex; align-items: center; gap: var(--s-3); }
+.donut-legend { grid-template-columns: 1fr; gap: 3px; min-width: 0; flex: 1; }
+
+.eff-panel { gap: var(--s-3); }
+.eff-row { display: flex; flex-direction: column; gap: 4px; }
+.eff-head { display: flex; align-items: baseline; gap: var(--s-2); }
+.eff-name { flex: 1; font-size: 14px; font-weight: 600; }
+.eff-sonnet .eff-name { color: var(--sonnet); }
+.eff-opus .eff-name { color: var(--opus); }
+.eff-val { font-size: 20px; font-weight: 700; color: var(--text-1); }
+.eff-unit { font-size: 12px; color: var(--text-2); }
+.eff-track { height: 10px; background: var(--bg-3); border-radius: var(--r-seg); overflow: hidden; }
+.eff-fill { display: block; height: 100%; border-radius: var(--r-seg); }
+.eff-sonnet .eff-fill { background: var(--sonnet); }
+.eff-opus .eff-fill { background: var(--opus); }
+.eff-meta { font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.eff-ribbon {
+  padding: var(--s-2) var(--s-3);
+  background: var(--bg-3); border-left: 3px solid var(--opus); border-radius: var(--r-seg);
+  font-size: 13px; line-height: 1.45; color: var(--text-1);
+}
+
+/* Leaderboard */
+.lb { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+.lb th:nth-child(1), .lb td:nth-child(1) { width: 26px; }
+.lb th:nth-child(2), .lb td:nth-child(2) { width: 62px; }
+.lb th:nth-child(4), .lb td:nth-child(4) { width: 62px; }
+.lb th:nth-child(5), .lb td:nth-child(5) { width: 56px; }
+.lb th {
+  padding: 2px var(--s-2); text-align: left;
+  font: 600 12px/1.2 var(--font-ui); text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-2);
+  border-bottom: 1px solid var(--hair);
+}
+.lb td { padding: 2px var(--s-2); color: var(--text-1); border-bottom: 1px solid var(--hair); white-space: nowrap; }
+.lb .lb-sav { text-align: right; }
+.lb th:nth-child(3) { text-align: right; }
+.lb tr.is-empty td { color: var(--text-2); }
+.lb tr.hl td { background: var(--bg-3); color: var(--text-1); font-weight: 700; }
+.lb tr.hl td:first-child { box-shadow: inset 3px 0 0 var(--ok); }
+.lb-entry { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: var(--s-3); row-gap: 2px; padding: var(--s-2) var(--s-3); background: var(--bg-3); border-left: 3px solid var(--ok); border-radius: var(--r-chip); }
+.lb-entry-label { font-size: 13px; color: var(--text-1); }
+.lb-entry .caption { font-size: 12px; grid-column: 1; }
+.lb-entry .lb-input { grid-column: 2; grid-row: 1 / span 2; }
+.lb-input {
+  width: 5.5ch; height: 38px; padding: 0 var(--s-2);
+  background: var(--bg-0); border: 1px solid var(--text-2); border-radius: var(--r-chip);
+  color: var(--text-1); font-size: 22px; font-weight: 700; letter-spacing: 0.3em; text-transform: uppercase;
+}
+.end-foot { font-size: 12px; color: var(--text-2); }
+
+/* Victory */
+.confetti { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.win-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); }
+.win-titles { display: flex; flex-direction: column; gap: var(--s-1); }
+.grade-stamp {
+  flex: 0 0 auto; display: grid; place-items: center;
+  min-width: 112px; height: 124px; padding: 0 var(--s-3);
+  border: 5px solid currentColor; border-radius: var(--r-card);
+  font: 800 96px/1 var(--font-mono);
+  transform: rotate(-8deg);
+  animation: stamp-in 200ms ease-out both;
+}
+.grade-stamp.static { animation: none; }
+.grade-S, .grade-A { color: var(--ok); }
+.grade-B { color: var(--warn); }
+.grade-C { color: var(--danger); }
+@keyframes stamp-in {
+  from { opacity: 0; transform: rotate(-8deg) scale(1.6); }
+  to { opacity: 1; transform: rotate(-8deg) scale(1); }
+}
+.bars { display: block; max-width: 100%; height: auto; }
+.bars-axis { stroke: var(--hair); stroke-width: 1; }
+.bars-budget { stroke: var(--text-1); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.bars-label { fill: var(--text-2); font: 12px var(--font-mono); }
+.bar-ok { fill: var(--ok); }
+.bar-over { fill: var(--danger); }
+
+@media (max-height: 899px) {
+  .scr-body { padding: var(--s-2) var(--s-4); }
+  .scr-card { padding: var(--s-3) var(--s-5); gap: var(--s-3); }
+  .end-card { gap: var(--s-2); }
+  .tile { padding: 6px var(--s-3); }
+  .banner { font-size: 36px; }
+  .title { font-size: 56px; }
+}
+@media (prefers-contrast: more) {
+  .title { text-shadow: none; }
+}
+
+/* 40-receipt.css — the Invoice (SPEC 5.5, the signature moment) and the CFO avatar + speech bubble. Owner: S3.
+   Paper rises out of a slot on the bottom edge of #frame, prints a line every 90 ms, then a stamp slams on. */
+
+.scr-invoice .scr-dim { background: color-mix(in srgb, var(--bg-0) 72%, transparent); }
+.scr-invoice .scr-body {
+  --rc-w: 420px;
+  display: block; padding: 0;
+  animation: scr-fade-in 200ms linear both;
+}
+@media (max-height: 899px) { .scr-invoice .scr-body { --rc-w: 380px; } }
+.scr-invoice.rm .scr-body { animation-duration: 150ms; }
+
+/* Wrap clips only below the slot line; everything above it (and to the sides) stays visible. */
+.rc-wrap {
+  position: absolute; left: 50%; bottom: var(--slot-b, 24px);
+  width: var(--rc-w); transform: translateX(-50%);
+  clip-path: inset(-600px -600px 0 -600px);
+}
+.rc-slot {
+  position: absolute; left: 50%; bottom: calc(var(--slot-b, 24px) - 10px);
+  width: calc(var(--rc-w) + 40px); height: 10px; transform: translateX(-50%);
+  background: var(--bg-0); border: 1px solid var(--hair); border-radius: 5px;
+}
+
+.rc-paper {
+  position: relative;
+  width: var(--rc-w); padding: 20px 20px 34px;
+  background: var(--paper); color: var(--ink);
+  border-radius: var(--r-receipt) var(--r-receipt) 0 0;
+  font: 14px/20px var(--font-mono); font-variant-numeric: tabular-nums;
+  transform: translateY(101%);
+}
+.rc-paper.rise { transform: none; transition: transform 500ms var(--ease-out-quint); }
+.rc-paper.instant { transform: none; animation: scr-fade-in 200ms linear both; }
+
+.rc-line { visibility: hidden; }
+.rc-line.on { visibility: visible; }
+.rc-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-2); min-height: 20px; white-space: nowrap; }
+.rc-center { justify-content: center; text-align: center; }
+.rc-bold { font-weight: 700; }
+.rc-sep { height: 0; margin: 8px 0; border-top: 1px dotted var(--ink); }
+.rc-svc .rc-lbl { flex: 1; }
+.rc-svc .rc-u { width: 9ch; text-align: right; }
+.rc-svc .rc-v { width: 9ch; text-align: right; }
+.rc-waste { color: color-mix(in srgb, var(--danger) 78%, var(--ink)); font-weight: 700; }
+.rc-save { color: color-mix(in srgb, var(--ok) 52%, var(--ink)); font-weight: 700; }
+.rc-net { margin-top: 4px; padding-top: 4px; border-top: 1px dotted var(--ink); font-weight: 700; }
+.rc-up { color: color-mix(in srgb, var(--danger) 78%, var(--ink)); }
+.rc-down { color: color-mix(in srgb, var(--ok) 52%, var(--ink)); }
+.rc-verdict { text-align: center; font-weight: 600; line-height: 20px; text-wrap: balance; }
+
+.rc-stampzone { display: flex; align-items: center; justify-content: center; height: 76px; margin-top: 4px; }
+.rc-stamp {
+  padding: 4px 16px;
+  border: 4px solid currentColor; border-radius: var(--r-chip);
+  font: 800 28px/1.15 var(--font-mono); letter-spacing: 0.08em; white-space: nowrap;
+  opacity: 0; transform: rotate(-8deg) scale(1.6);
+}
+.rc-stamp.is-paid { color: color-mix(in srgb, var(--ok) 55%, var(--ink)); }
+.rc-stamp.is-over { color: color-mix(in srgb, var(--danger) 80%, var(--ink)); }
+.rc-stamp.slam { animation: stamp-slam 200ms ease-in both; }
+.rc-stamp.static { opacity: 0.92; transform: rotate(-8deg); }
+@keyframes stamp-slam {
+  from { opacity: 0; transform: rotate(-8deg) scale(1.6); }
+  to { opacity: 0.92; transform: rotate(-8deg) scale(1); }
+}
+
+/* Continue lives to the right of the paper, level with the slot */
+.rc-side {
+  position: absolute; left: calc(50% + var(--rc-w) / 2 + 28px); bottom: var(--slot-b, 24px);
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2);
+}
+.rc-hint { color: var(--text-2); }
+
+/* CFO to the left of the paper, level with its top */
+.rc-cfo {
+  position: absolute; right: calc(50% + var(--rc-w) / 2 + 28px);
+  bottom: calc(var(--slot-b, 24px) + var(--rc-h, 440px) - 120px);
+  width: 300px;
+}
+
+/* ---------- CFO avatar + speech bubble (also used on the end screens) ---------- */
+.cfo { display: flex; align-items: flex-start; gap: var(--s-3); min-width: 0; }
+.cfo-avatar { flex: 0 0 40px; width: 40px; height: 40px; }
+.cfo-avatar svg { display: block; width: 40px; height: 40px; }
+.av-bg { fill: var(--bg-3); stroke: var(--hair); stroke-width: 1; }
+.av-suit { fill: var(--text-2); }
+.av-shirt { fill: var(--text-1); }
+.av-head { fill: var(--text-1); }
+.av-tie { fill: var(--sonnet); }
+.cfo-col { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; flex: 1; }
+.cfo-who { line-height: 1; }
+.bubble {
+  position: relative; min-height: 40px;
+  padding: var(--s-3);
+  background: var(--bg-2); border: 1px solid var(--hair); border-radius: var(--r-card);
+  font-size: 14px; line-height: 1.45; color: var(--text-1);
+}
+.bubble::before {
+  content: ''; position: absolute; left: -6px; top: 12px; width: 10px; height: 10px;
+  background: var(--bg-2); border-left: 1px solid var(--hair); border-bottom: 1px solid var(--hair);
+  transform: rotate(45deg);
+}
+.bubble-text.fade { animation: scr-fade-in 120ms linear both; }
+.cfo-model { min-height: 14px; font-size: 12px; line-height: 1.2; color: var(--text-2); }
+.typing { display: inline-flex; align-items: center; gap: 5px; height: 20px; }
+.typing i { display: block; width: 6px; height: 6px; border-radius: 50%; background: var(--text-2); animation: typing-dot 1.2s ease-in-out infinite; }
+.typing i:nth-child(2) { animation-delay: 0.15s; }
+.typing i:nth-child(3) { animation-delay: 0.3s; }
+.scr.rm .typing i { animation: none; opacity: 0.7; }
+@keyframes typing-dot { 0%, 70%, 100% { opacity: 0.3; transform: none; } 35% { opacity: 1; transform: translateY(-2px); } }
+
+@media (max-width: 1099px) {
+  .rc-cfo { right: auto; left: var(--s-4); bottom: auto; top: var(--s-4); width: min(300px, calc(50% - var(--rc-w) / 2 - 24px)); }
+}
+
+#frame{background:#0f1024}
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="hud" aria-label="Game status"></header>
+  <div id="bossbar" aria-live="polite"></div>
+  <main id="stage">
+    <div id="frame">
+      <canvas id="chart" aria-hidden="true"></canvas>
+      <canvas id="game" role="img" aria-label="Game board"></canvas>
+      <div id="toasts" aria-live="polite"></div>
+    </div>
+  </main>
+</div>
+<div id="screens"></div>
+<script>
+/* 00-namespace.js */
+/* 00-namespace.js — window.CS, the event bus, shared utilities, and the last-resort crash handler. */
+(function () {
+  'use strict';
+  const CS = window.CS = window.CS || {};
+
+  /* ---------------- event bus ---------------- */
+  const handlers = new Map();
+  CS.bus = {
+    on(event, fn) {
+      if (!handlers.has(event)) handlers.set(event, new Set());
+      handlers.get(event).add(fn);
+      return () => CS.bus.off(event, fn);
+    },
+    off(event, fn) { const set = handlers.get(event); if (set) set.delete(fn); },
+    // Subscriber errors are NOT caught: they propagate to window.onerror → crash screen (checklist 20).
+    emit(event, payload) {
+      const set = handlers.get(event);
+      if (set) for (const fn of [...set]) fn(payload);
+    },
+  };
+
+  /* ---------------- utilities ---------------- */
+  const cssCache = new Map();
+  CS.util = {
+    clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)),
+    lerp: (a, b, t) => a + (b - a) * t,
+    easeOutQuad: t => 1 - (1 - t) * (1 - t),
+    sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+    fmtUSD: n => (n < 0 ? '−$' : '$') + Math.abs(Math.round(n)).toLocaleString('en-US'),
+    cheb: (a, b) => Math.max(Math.abs(a.col - b.col), Math.abs(a.row - b.row)),
+    cssVar(name) {
+      if (!cssCache.has(name)) cssCache.set(name, getComputedStyle(document.documentElement).getPropertyValue(name).trim());
+      return cssCache.get(name);
+    },
+    // { id, label, glyph, color } for a service id ('ec2' | 'rds' | 'eks' | 's3' | 'lambda')
+    svc(id) {
+      const s = CS.CONFIG.services[id];
+      return { id, label: s.label, glyph: s.glyph, color: CS.util.cssVar(s.token) };
+    },
+    // Effective reduced-motion flag: Settings ('reduced' | 'full') overrides the OS ('system').
+    reducedMotion() {
+      const st = CS.state && CS.state.current;
+      const m = st && st.settings ? st.settings.motion : 'system';
+      if (m === 'reduced') return true;
+      if (m === 'full') return false;
+      return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    },
+  };
+
+  /* ---------------- crash routing (never a blank page) ---------------- */
+  CS.crash = function (err) {
+    if (CS._crashed) return;
+    CS._crashed = true;
+    const message = String((err && (err.stack || err.message)) || err || 'Unknown error').slice(0, 600);
+    try { if (CS.state && CS.state.current) CS.state.current.screen = 'CRASH'; } catch (e) { /* keep going */ }
+    try { if (CS.screens && CS.screens.show) { CS.screens.show('crash', { message }); return; } } catch (e) { /* fall through */ }
+    const box = document.createElement('div');
+    box.setAttribute('role', 'alertdialog');
+    box.style.cssText = 'position:fixed;inset:0;z-index:99;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#0a0a1a;color:#e8ecf8;font:14px system-ui,sans-serif;padding:24px';
+    const h = document.createElement('h1'); h.textContent = 'Something broke (not your budget).'; h.style.cssText = 'font-size:28px;margin:0';
+    const pre = document.createElement('pre'); pre.textContent = message; pre.style.cssText = 'max-width:80vw;white-space:pre-wrap;font:13px Consolas,monospace;color:#9aa3c2';
+    const btn = document.createElement('button'); btn.textContent = 'Reload'; btn.onclick = () => location.reload();
+    box.append(h, pre, btn);
+    document.body.appendChild(box);
+    btn.focus();
+  };
+  window.addEventListener('error', e => CS.crash(e.error || e.message));
+  window.addEventListener('unhandledrejection', e => CS.crash(e.reason));
+})();
+
+</script>
+<script>
+/* 01-config.js */
+/* 01-config.js — CS.CONFIG: every number from SPEC.md, frozen. Tune here, nowhere else. */
+(function () {
+  'use strict';
+  const deepFreeze = o => { Object.values(o).forEach(v => { if (v && typeof v === 'object') deepFreeze(v); }); return Object.freeze(o); };
+  const month = (name, full, tickMs, creep, maxItems, boss = null) =>
+    ({ name, full, tickMs, creep, maxItems, pointsToAdvance: boss ? null : 1000, boss });
+  // U+FE0E forces text (non-emoji) presentation for glyphs that browsers may draw as emoji.
+  const TEXT = '︎';
+
+  CS.CONFIG = deepFreeze({
+    version: '1.0.0',
+    year: 2026,
+    account: 'ACME SOFTWARE · acct 4471',
+    credits: 'Built with Claude: Opus orchestrated the build, Sonnet subagents wrote the modules, Sonnet narrates the CFO.',
+
+    grid: { cols: 32, rows: 20, maxDropRows: 12, minCellPx: 24, maxDpr: 2,
+            labelLeft: { large: 44, small: 36 }, labelBottom: { large: 28, small: 22 }, smallViewportMaxH: 899 },
+    snake: { startLength: 4, startCol: 8, startRow: 12, startDir: 'right', startService: 'ec2', inputQueueDepth: 2 },
+    forecast: { start: 20, ceilingEaseRowsPerSec: 2.5, easeMs: 220, warnAt: 75, panicAt: 90, creepStartMs: 10000,
+                glowAmberAt: 40, glowRedAt: 75 },
+
+    months: [
+      month('JAN', 'January', 150, 0.25, 4), month('FEB', 'February', 142, 0.30, 4),
+      month('MAR', 'March', 134, 0.35, 5), month('APR', 'April', 126, 0.40, 5),
+      month('MAY', 'May', 119, 0.45, 5), month('JUN', 'June', 112, 0.45, 5, 'nat_beast'),
+      month('JUL', 'July', 106, 0.50, 5), month('AUG', 'August', 100, 0.55, 6),
+      month('SEP', 'September', 95, 0.60, 6), month('OCT', 'October', 90, 0.65, 6),
+      month('NOV', 'November', 85, 0.70, 6), month('DEC', 'December', 82, 0.70, 6, 'snapshot_hydra'),
+    ],
+    monthBannerMs: 800,
+
+    // Invoice line order is serviceOrder.
+    services: {
+      ec2:    { label: 'EC2',    glyph: '▰', token: '--svc-ec2',    unitUSD: 1400 },
+      rds:    { label: 'RDS',    glyph: '◆', token: '--svc-rds',    unitUSD: 1100 },
+      eks:    { label: 'EKS',    glyph: '⬢', token: '--svc-eks',    unitUSD: 900 },
+      s3:     { label: 'S3',     glyph: '●', token: '--svc-s3',     unitUSD: 350 },
+      lambda: { label: 'Lambda', glyph: '▲', token: '--svc-lambda', unitUSD: 200 },
+    },
+    serviceOrder: ['ec2', 'rds', 'eks', 's3', 'lambda'],
+
+    // kind: 'green' (savings look) | 'red' (spend look). boss: only spawned in that boss month (excluded from max-items).
+    // body.grow: one entry per segment added — a service id, '*' (uniform random), or a weight table.
+    // body.waste: grown segments are WASTE. body.deleteWaste: delete N oldest WASTE segments instead of growing.
+    // lifetimeMs: null = no expiry.
+    items: {
+      savings_plan:      { name: 'Savings Plan', glyph: '◆', kind: 'green', points: 50, forecast: -3, tokens: 10, lifetimeMs: 14000,
+                           body: { grow: [{ ec2: 60, lambda: 40 }], waste: false } },
+      rightsizing:       { name: 'Rightsizing Rec', glyph: '▲', kind: 'green', points: 100, forecast: -5, tokens: 15, lifetimeMs: 14000,
+                           body: { grow: [{ ec2: 50, rds: 50 }], waste: false } },
+      zombie_cleanup:    { name: 'Zombie Cleanup', glyph: '✕', kind: 'green', points: 150, forecast: -8, tokens: 20, lifetimeMs: 5000,
+                           body: { deleteWaste: 3 } },
+      tag_fix:           { name: 'Tag Fix', glyph: '#', kind: 'green', points: 40, forecast: -2, tokens: 10, lifetimeMs: 14000,
+                           body: { grow: ['s3'], waste: false } },
+      reserved_instance: { name: 'Reserved Instance', glyph: '⬢', kind: 'green', points: 120, forecast: -6, tokens: 15, lifetimeMs: 14000,
+                           body: { grow: [{ rds: 60, ec2: 40 }], waste: false }, riLockMs: 1500, riRunwayCells: 10 },
+      untagged:          { name: 'Untagged Resource', glyph: '?', kind: 'red', points: 0, forecast: 3, tokens: 0, lifetimeMs: 14000,
+                           body: { grow: ['*'], waste: true } },
+      dev_env:           { name: 'Forgotten Dev Env', glyph: '☾', kind: 'red', points: 0, forecast: 6, tokens: 0, lifetimeMs: 14000,
+                           body: { grow: ['ec2', 'rds'], waste: true } },
+      data_transfer:     { name: 'Data Transfer Spike', glyph: '≋', kind: 'red', points: 0, forecast: 10, tokens: 0, lifetimeMs: 12000,
+                           body: { grow: ['eks', 'eks'], waste: true }, mover: { everyTicks: 2 } },
+      gpu_cluster:       { name: 'Accidental GPU Cluster', glyph: '⚡' + TEXT, kind: 'red', points: 0, forecast: 15, tokens: 0, lifetimeMs: null,
+                           body: { grow: ['ec2', 'ec2', 'ec2'], waste: true }, warnMs: 2000, anomalyBannerMs: 3000, big: true },
+      vpc_endpoint:      { name: 'VPC Endpoint', glyph: '⇄', kind: 'green', points: 80, forecast: -4, tokens: 10, lifetimeMs: 10000,
+                           body: { grow: ['eks'], waste: false }, boss: 'nat_beast' },
+      lifecycle_policy:  { name: 'Lifecycle Policy', glyph: '♻' + TEXT, kind: 'green', points: 60, forecast: -3, tokens: 10, lifetimeMs: 8000,
+                           body: { deleteWaste: 2 }, boss: 'snapshot_hydra' },
+      snapshot:          { name: 'Snapshot', glyph: '▤', kind: 'red', points: 0, forecast: 4, tokens: 0, lifetimeMs: 6000,
+                           body: { grow: ['s3'], waste: true }, boss: 'snapshot_hydra' },
+      data_charge:       { name: 'data charge', glyph: '·', kind: 'red', points: 0, forecast: 1, tokens: 0, lifetimeMs: 8000,
+                           body: { grow: ['eks'], waste: true }, boss: 'nat_beast' },
+    },
+
+    spawn: {
+      intervalMs: 1200, minGreens: 2, minDistFromHead: 3, rowsBelowCeiling: 2, calmStartMs: 8000, blinkMs: 3000,
+      // untilMonth is an inclusive month index. Green weights SP/RS/TF/RI/ZC, red weights UT/DE/DT/GPU.
+      bands: [
+        { untilMonth: 2, redShare: 0.20,
+          green: { savings_plan: 30, rightsizing: 25, tag_fix: 25, reserved_instance: 15, zombie_cleanup: 5 },
+          red: { untagged: 50, dev_env: 35, data_transfer: 15, gpu_cluster: 0 } },
+        { untilMonth: 5, redShare: 0.35,
+          green: { savings_plan: 30, rightsizing: 25, tag_fix: 20, reserved_instance: 20, zombie_cleanup: 5 },
+          red: { untagged: 40, dev_env: 30, data_transfer: 25, gpu_cluster: 5 } },
+        { untilMonth: 8, redShare: 0.40,
+          green: { savings_plan: 28, rightsizing: 25, tag_fix: 20, reserved_instance: 20, zombie_cleanup: 7 },
+          red: { untagged: 35, dev_env: 30, data_transfer: 25, gpu_cluster: 10 } },
+        { untilMonth: 11, redShare: 0.45,
+          green: { savings_plan: 25, rightsizing: 25, tag_fix: 20, reserved_instance: 22, zombie_cleanup: 8 },
+          red: { untagged: 30, dev_env: 30, data_transfer: 28, gpu_cluster: 12 } },
+      ],
+    },
+
+    agents: {
+      maxActive: 3, keyCooldownMs: 1000, firstAffordablePulseMs: 4000,
+      sonnet: { cost: 30, deployMs: 0, durationMs: 6000, cycle: ['tagger', 'scout'], orbitCells: 1.2, revPerSec: 0.9 },
+      opus:   { cost: 100, deployMs: 1000, durationMs: 10000, cycle: ['architect', 'optimizer', 'remediation'], orbitCells: 1.6, revPerSec: 0.6 },
+      tagger: { radius: 3, intervalMs: 500 },
+      scout: { creditShare: 0.5 },
+      architect: { maxSnapshotConversions: 3, sweepMs: 400,
+                   convert: { untagged: 'tag_fix', dev_env: 'rightsizing', data_transfer: 'savings_plan', gpu_cluster: 'zombie_cleanup', snapshot: 'lifecycle_policy' } },
+      optimizer: { forecastDrop: 10, multiplier: 2, dropCreditPts: 200 },
+      remediation: { creditPerForecastPoint: 20 },
+      labels: { tagger: 'Tagger', scout: 'Scout', architect: 'Architect', optimizer: 'Optimizer', remediation: 'Auto-Remediation' },
+    },
+
+    bosses: {
+      nat_beast: { name: 'NAT Gateway Beast', size: 3, moveEveryTicks: 3, trailEveryTicks: 4, maxTrail: 30,
+                   endpointsToWin: 5, respawnMs: 2000, rewardPts: 300, rewardTokens: 50, forecastDrop: 10,
+                   minSpawnDistFromHead: 8, waypointRowsBelowCeiling: 3, pulseMs: 1200, pulseShrinkPerEndpoint: 0.15,
+                   introMs: 1500, eatToastEveryMs: 5000, defeatParticles: 120, defeatHitStopMs: 120 },
+      snapshot_hydra: { name: 'Snapshot Hydra', startCount: 3, splitInto: 2, cap: 24, surviveMs: 30000,
+                        policyEveryMs: 5000, policyRadius: 4, perSnapshotPts: 20, maxSnapshotConversions: 3,
+                        rewardPts: 500, rewardTokens: 50, forecastDrop: 10, introMs: 1500 },
+    },
+
+    economy: { usdPerPoint: 10, baselineUSD: 18000, budgetUSD: 75000,
+               verdictTiers: [0.60, 0.85, 1.00, 1.20], tierNames: ['excellent', 'good', 'fair', 'bad', 'disaster'] },
+    grades: { S: { maxWaste: 0.10, maxPeakForecast: 85 }, A: { maxWaste: 0.20 }, B: { maxWaste: 0.35 } },
+
+    fx: { toastMs: 2400, maxToasts: 2, maxParticles: 400, reducedParticleScale: 0.2,
+          shakeSmall: [4, 150], shakeBig: [8, 300], hitStopBig: 60, hitStopDeath: 300, hitStopBossIntro: 60,
+          deathDesatPerSegMs: 30, deathDesatMaxMs: 600, countUpMs: 300, receiptLineMs: 90,
+          particles: { collect: 12, spike: 18, cleanup: 30, writeoff: 6, architect: 40, bossDefeat: 120, victory: 300 },
+          ceilingWarnEveryMs: { warn: 1200, panic: 600 } },
+
+    narrator: { endpoint: 'https://api.anthropic.com/v1/messages',
+                models: { sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' },
+                labels: { sonnet: 'Sonnet 5.5', opus: 'Opus 5.5', offline: 'offline' },
+                timeoutMs: 4000, testTimeoutMs: 6000, maxTokens: { sonnet: 160, opus: 400 },
+                offlineDelayMs: 400, reuseSameEventMs: 10000 },
+
+    leaderboard: { size: 5 },
+    restartConfirmMs: 2000,
+    demo: { seed: 20260301, greensOnlyUntilMs: 12000,
+            script: [{ atMs: 12000, kind: 'untagged' }, { atMs: 25000, kind: 'data_transfer' },
+                     { atMs: 40000, kind: 'gpu_cluster' }, { atMs: 50000, kind: 'zombie_cleanup' }] },
+    features: { liveNarrator: true, shareCard: true, attractMode: true, ledgerLine: true, advisor: false, ambient: false },
+  });
+})();
+
+</script>
+<script>
+/* 03-state.js */
+/* 03-state.js — CS.state.create(seed): a fresh run state (schema in CONTRACTS.md §State). */
+(function () {
+  'use strict';
+  const agentBook = () => ({ launches: 0, tokens: 0, savingsPts: 0 });
+
+  CS.state = {
+    current: null,
+    create(seed) {
+      const C = CS.CONFIG, S = C.snake;
+      const segments = [];
+      for (let i = 0; i < S.startLength; i++) segments.push({ col: S.startCol - i, row: S.startRow, service: S.startService, waste: false });
+      const ceilingRow = Math.floor(C.forecast.start / 100 * C.grid.maxDropRows);
+      return {
+        screen: 'BOOT',
+        seed, demo: false, debug: false,
+        time: { simMs: 0, acc: 0, monthMs: 0 },
+        month: { index: 0, points: 0 },
+        snake: {
+          segments,
+          prev: segments.map(s => ({ col: s.col, row: s.row })),
+          dir: S.startDir,
+          lock: { active: false, remainingMs: 0 },
+          alive: true,
+        },
+        forecast: { value: C.forecast.start, peak: C.forecast.start },
+        ceiling: { target: ceilingRow, current: ceilingRow, row: ceilingRow },
+        items: [],
+        agents: [],
+        agentCycle: { sonnet: 0, opus: 0 },
+        keyCooldown: { sonnet: 0, opus: 0 },
+        firstAffordableShown: { sonnet: false, opus: false },
+        tokens: 0,
+        points: 0,
+        multiplier: 1,
+        boss: null,
+        banner: null,
+        death: null,
+        stats: {
+          collected: {}, spikes: {}, writeOffs: 0,
+          byAgent: { sonnet: agentBook(), opus: agentBook() },
+          ledger: [], deathReason: null, bossResults: [],
+        },
+        settings: { sound: true, volume: 0.8, motion: 'system', narratorModel: 'sonnet' },
+        leaderboard: [],
+        nextId: 1,
+        spawn: { ms: 0, scriptIdx: 0 },
+      };
+    },
+  };
+})();
+
+</script>
+<script>
+/* 06-persistence.js */
+/* 06-persistence.js — CS.persist: namespaced localStorage with an in-memory fallback, plus the top-5 leaderboard. */
+(function () {
+  'use strict';
+  const CS = window.CS = window.CS || {};
+
+  const PREFIX = 'cs.v1.';
+  // The only keys this game may ever write (SPEC 11.9). The API key is never among them.
+  const ALLOWED = ['leaderboard', 'sound', 'volume', 'motion', 'seenHint'];
+  const GRADES = ['S', 'A', 'B', 'C'];
+  // Serialized copy of everything written in this tab. It serves reads when localStorage is unavailable
+  // (file:// quirks, private mode, data: URLs) and always holds the newest write.
+  const memory = new Map();
+
+  function store() {
+    try { return window.localStorage || null; } catch (e) { return null; }
+  }
+  function isAllowed(key) { return typeof key === 'string' && ALLOWED.indexOf(key) !== -1; }
+  function size() {
+    const c = CS.CONFIG && CS.CONFIG.leaderboard;
+    return (c && c.size) || 5;
+  }
+
+  /* ---------------- key/value ---------------- */
+  function get(key, fallback) {
+    if (!isAllowed(key)) return fallback;
+    let raw = null;
+    if (memory.has(key)) {
+      raw = memory.get(key);
+    } else {
+      try { const s = store(); if (s) raw = s.getItem(PREFIX + key); } catch (e) { raw = null; }
+    }
+    if (raw === null || raw === undefined) return fallback;
+    try { return JSON.parse(raw); } catch (e) { return fallback; }
+  }
+
+  // Returns true when the value was accepted (written to localStorage and/or the in-memory fallback),
+  // false when the key is not allowed or the value cannot be serialized.
+  function set(key, value) {
+    if (!isAllowed(key)) return false;
+    let raw;
+    try { raw = JSON.stringify(value); } catch (e) { return false; }
+    if (typeof raw !== 'string') return false;
+    memory.set(key, raw);
+    try { const s = store(); if (s) s.setItem(PREFIX + key, raw); } catch (e) { /* quota or blocked: the memory copy still serves this tab */ }
+    return true;
+  }
+
+  /* ---------------- leaderboard ---------------- */
+  function cleanInitials(v) {
+    const s = String(v === null || v === undefined ? '' : v).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3);
+    return (s + '---').slice(0, 3);
+  }
+
+  // Normalizes an Entry (from storage or from a caller); returns null when it has no usable savings figure.
+  function clean(e) {
+    if (!e || typeof e !== 'object') return null;
+    const savings = Number(e.savings);
+    if (e.savings === null || e.savings === undefined || !Number.isFinite(savings)) return null;
+    return {
+      initials: cleanInitials(e.initials),
+      savings: Math.round(savings),
+      month: typeof e.month === 'string' ? e.month : '',
+      grade: GRADES.indexOf(e.grade) !== -1 ? e.grade : null,
+      dateISO: typeof e.dateISO === 'string' ? e.dateISO : '',
+      seed: (typeof e.seed === 'number' && Number.isFinite(e.seed)) || typeof e.seed === 'string' ? e.seed : null,
+    };
+  }
+
+  // Sorted descending by savings, at most 5. Array sort is stable, so ties keep stored (= earlier) order.
+  function load() {
+    const raw = get('leaderboard', []);
+    const list = Array.isArray(raw) ? raw.map(clean).filter(Boolean) : [];
+    list.sort((a, b) => b.savings - a.savings);
+    return list.slice(0, size());
+  }
+
+  function qualifies(savings) {
+    const s = Number(savings);
+    if (savings === null || savings === undefined || !Number.isFinite(s) || s <= 0) return false;
+    const list = load();
+    return list.length < size() || s > list[list.length - 1].savings;
+  }
+
+  // Inserts the entry and returns its rank (1-5), or null when it does not make the board.
+  // A new entry ranks below existing entries with equal savings (ties keep the earlier entry).
+  function submit(entry) {
+    const e = clean(entry);
+    if (!e || e.savings <= 0) return null;
+    if (!e.dateISO) { try { e.dateISO = new Date().toISOString(); } catch (err) { e.dateISO = ''; } }
+    const list = load();
+    let idx = list.findIndex(x => x.savings < e.savings);
+    if (idx === -1) idx = list.length;
+    if (idx >= size()) return null;
+    list.splice(idx, 0, e);
+    set('leaderboard', list.slice(0, size()));
+    return idx + 1;
+  }
+
+  CS.persist = { get, set, leaderboard: { load, qualifies, submit } };
+})();
+
+</script>
+<script>
+/* 07-content.js */
+/* 07-content.js — CS.content: tips, verdicts, offline CFO pool, boss lore, glossary and how-to copy (SPEC 9.7, 10). */
+(function () {
+  'use strict';
+  const CS = window.CS = window.CS || {};
+
+  /* ---------------- tips (rotate per item) ---------------- */
+  const TIPS = {
+    savings_plan: [
+      'Compute Savings Plans cut up to 66% vs on-demand, any instance family.',
+      'Commit to your steady baseline in $/hour; leave the spikes on-demand.',
+      'Savings Plans follow usage across regions and families. RIs don\'t.',
+    ],
+    rightsizing: [
+      'A 10% CPU average is a resize request, not a success story.',
+      'Check memory, not just CPU, before you shrink the instance.',
+      'Rightsize first, then commit. Never reserve an oversized box.',
+    ],
+    zombie_cleanup: [
+      'Unattached EBS volumes bill every hour of every month. Delete them.',
+      'Idle load balancers, old Elastic IPs, orphan snapshots: all still billing.',
+      'A zombie resource is spend with no owner. Ownerless means deletable.',
+    ],
+    tag_fix: [
+      'Untagged spend can\'t be allocated, so it can\'t be defended either.',
+      'Tag by team, env, and service, and enforce it with policy, not a wiki.',
+      'Cost allocation tags must be activated in Billing before they appear.',
+    ],
+    reserved_instance: [
+      'RIs lock a family and region for 1 to 3 years. Choose well.',
+      'Convertible RIs trade discount for flexibility. Standard RIs don\'t bend.',
+      'Buy RIs for the floor of your usage, never for the peak.',
+    ],
+    untagged: [
+      'Every untagged resource is a cost nobody admits to in the review.',
+      'Tag coverage below 80% means your showback report is fiction.',
+      'Untagged today, unexplained next quarter.',
+    ],
+    dev_env: [
+      'Dev environments don\'t sleep unless you schedule them to.',
+      'Auto-stop non-prod nights and weekends: about 65% of the hours are idle.',
+      'Every dev stack needs an expiry date, not just an owner.',
+    ],
+    data_transfer: [
+      'Cross-AZ traffic bills both ways. Keep chatty services in one AZ.',
+      'Egress to the internet is the most expensive byte you own.',
+      'Put a CDN in front of anything that repeats.',
+    ],
+    gpu_cluster: [
+      'One 8-GPU instance can cost more per day than an engineer.',
+      'GPU jobs need a budget alert and a hard stop, in that order.',
+      'Spot or scheduled, never idle: GPUs are spend with a heartbeat.',
+    ],
+    vpc_endpoint: [
+      'NAT Gateways charge per GB processed. Gateway endpoints to S3 are free.',
+      'Route S3 and DynamoDB through gateway endpoints, not the NAT.',
+    ],
+    lifecycle_policy: [
+      'Snapshots are incremental, but a thousand of them is still a bill.',
+      'Data Lifecycle Manager can expire snapshots while you sleep.',
+    ],
+    snapshot: [
+      'Nobody deletes snapshots. Automation has to.',
+    ],
+    // Boss trail charge (June). Not in SPEC 10; written for the NAT / VPC endpoint lesson.
+    data_charge: [
+      'A NAT Gateway bills per GB processed, so every small charge adds up.',
+      'A VPC endpoint keeps S3 traffic off the NAT. Route it there instead.',
+      'Find the chattiest service behind the NAT before the bill finds you.',
+    ],
+  };
+  // Used only if a caller passes an id that has no tips.
+  const GENERIC_TIPS = [
+    'Every resource has a price.',
+    'Rightsize first, then commit. Never reserve an oversized box.',
+  ];
+  const tipCursor = Object.create(null);
+
+  function tip(itemId) {
+    const key = String(itemId);
+    const list = Object.prototype.hasOwnProperty.call(TIPS, key) ? TIPS[key] : GENERIC_TIPS;
+    const n = tipCursor[key] || 0;
+    tipCursor[key] = n + 1;
+    return list[n % list.length];
+  }
+
+  /* ---------------- verdicts ---------------- */
+  const VERDICTS = {
+    excellent: ['Finance is mildly impressed.', 'Approved without a meeting.'],
+    good: ['Acceptable. Nobody will mention it, which is the goal.', 'Within budget. The CFO nodded once.'],
+    fair: ['Reviewed. A follow-up meeting has been scheduled.', 'Within budget, barely. The forecast is watching.'],
+    bad: ['Over budget. Please explain line 4.', 'Flagged by Finance. Reply-all incoming.'],
+    disaster: ['Escalated. The board has questions.', 'Finance printed this one out. On purpose.'],
+  };
+  const verdictCursor = Object.create(null);
+
+  function verdict(ratio) {
+    const eco = CS.CONFIG.economy;
+    let r = Number(ratio);
+    if (Number.isNaN(r)) r = 1;
+    let i = 0;
+    while (i < eco.verdictTiers.length && r >= eco.verdictTiers[i]) i++;
+    const tier = eco.tierNames[i];
+    const lines = VERDICTS[tier];
+    const n = verdictCursor[tier] || 0;
+    verdictCursor[tier] = n + 1;
+    return { tier, text: lines[n % lines.length] };
+  }
+
+  /* ---------------- offline CFO pool (SPEC 9.7) ---------------- */
+  const POOLS = {
+    breached: [
+      'The ceiling didn\'t move. You did.',
+      'Forecast at {forecast}%. Finance has stopped calling it a forecast.',
+      'We budgeted for growth. We did not budget for this.',
+      'I\'ve seen bills like this. Usually right before a reorg.',
+      'The cloud\'s elasticity goes both ways, apparently.',
+      '{month}, and the budget line found you first.',
+    ],
+    audit: [
+      'Nothing gets past the auditors. Especially not your own tail.',
+      'Tagged or untagged, it doesn\'t matter when you\'re in the wall.',
+      'The audit took one look and closed the laptop.',
+      'You saved {savings}. The wall saved itself.',
+      'A clean exit, if by clean you mean sudden.',
+      'Infra down, spend up, quarter over.',
+    ],
+    good: [
+      'Finance is mildly impressed. Don\'t let it go to your forecast.',
+      'Under budget in {month}. I\'ll allow a modest celebration, no catering.',
+      'Waste at {waste}%. Somebody has been reading the dashboards.',
+      'The first invoice I\'ve enjoyed opening since 2019.',
+    ],
+    bad: [
+      '{waste}% waste. We are paying rent on servers nobody lives in.',
+      'This invoice has more line items than our product has features.',
+      'I don\'t need the breakdown. I can hear the bill from here.',
+      'If untagged resources were revenue, we\'d be public by now.',
+    ],
+    bossDefeated: [
+      'The NAT Gateway Beast is down. Egress fees everywhere are in mourning.',
+      'Hydra contained. Lifecycle policies: the sequel nobody asked for and everyone needed.',
+      'You defeated a billing anomaly. Put it on your résumé, not on the invoice.',
+    ],
+    victory: [
+      'Twelve months, {savings} saved. Take the rest of the fiscal year off, metaphorically.',
+      'Grade {grade}. I\'m telling the board it was my idea.',
+      'A whole year under the ceiling. I\'d frame this invoice if framing weren\'t an expense.',
+      'You optimized the cloud. Now do the office snacks.',
+    ],
+  };
+  // Only reached if a template's value is missing and no other template in the pool can be used.
+  const PLACEHOLDER_DEFAULTS = { forecast: '0', month: 'this month', savings: '$0', waste: '0', grade: 'C' };
+  const HISTORY = 5;
+  const recent = [];   // last templates shown, oldest first, shared across all pools
+
+  const isNum = v => typeof v === 'number' && Number.isFinite(v);
+
+  function monthFullName(ctx) {
+    const months = CS.CONFIG.months;
+    const i = ctx.monthIndex;
+    if (Number.isInteger(i) && i >= 0 && i < months.length) return months[i].full;
+    const abbr = typeof ctx.month === 'string' ? ctx.month.toUpperCase() : '';
+    for (let k = 0; k < months.length; k++) if (months[k].name === abbr) return months[k].full;
+    return null;
+  }
+
+  function placeholderValues(ctx) {
+    return {
+      forecast: isNum(ctx.forecastPct) ? String(Math.round(ctx.forecastPct)) : null,
+      month: monthFullName(ctx),
+      savings: isNum(ctx.savingsUSD) ? CS.util.fmtUSD(ctx.savingsUSD) : null,
+      waste: isNum(ctx.wastePct) ? String(Math.round(ctx.wastePct)) : null,
+      grade: typeof ctx.grade === 'string' && ctx.grade ? ctx.grade : null,
+    };
+  }
+
+  function needs(template) {
+    const out = [];
+    template.replace(/\{(\w+)\}/g, (m, k) => { out.push(k); return m; });
+    return out;
+  }
+
+  function poolFor(ctx) {
+    const reason = ctx.reason;
+    if (ctx.event === 'victory') return POOLS.victory;
+    if (ctx.event === 'game_over' || reason === 'BUDGET BREACHED' || reason === 'AUDIT FAILED') {
+      return reason === 'AUDIT FAILED' ? POOLS.audit : POOLS.breached;
+    }
+    if (ctx.boss && ctx.boss.defeated) return POOLS.bossDefeated;
+    const inv = ctx.invoice;
+    const goodBelow = CS.CONFIG.economy.verdictTiers[1];   // 0.85
+    return inv && isNum(inv.ratio) && inv.ratio < goodBelow ? POOLS.good : POOLS.bad;
+  }
+
+  function cfoLine(context) {
+    const ctx = context && typeof context === 'object' ? context : {};
+    const pool = poolFor(ctx);
+    const vals = placeholderValues(ctx);
+    const usable = pool.filter(t => needs(t).every(k => vals[k] !== null));
+    const candidates = usable.length ? usable : pool;
+    const fresh = candidates.filter(t => recent.indexOf(t) === -1);
+    let template;
+    if (fresh.length) {
+      template = fresh[Math.floor(Math.random() * fresh.length)];
+    } else {
+      // Every candidate was shown within the last 5 lines: reuse the one shown longest ago.
+      template = candidates[0];
+      for (let i = 1; i < candidates.length; i++) {
+        if (recent.lastIndexOf(candidates[i]) < recent.lastIndexOf(template)) template = candidates[i];
+      }
+    }
+    recent.push(template);
+    while (recent.length > HISTORY) recent.shift();
+    return template.replace(/\{(\w+)\}/g, (m, k) => (vals[k] !== null && vals[k] !== undefined ? vals[k] : PLACEHOLDER_DEFAULTS[k]));
+  }
+
+  /* ---------------- boss lore ---------------- */
+  const LORE = {
+    nat_beast: {
+      title: 'JUNE — NAT GATEWAY BEAST',
+      line: 'Every byte your private subnets send out goes through the NAT, and it charges per gigabyte.',
+      blurb: 'Every byte your private subnets send to the internet passes through the NAT Gateway, and it charges per gigabyte processed on top of the hourly fee. It grows quietly until one service starts talking to S3 through it. Teams defeat it with VPC endpoints, so the traffic never touches the NAT.',
+    },
+    snapshot_hydra: {
+      title: 'DECEMBER — SNAPSHOT HYDRA',
+      line: 'Every snapshot you ignore makes two more.',
+      blurb: 'EBS snapshots are incremental, so each one looks cheap. Nobody deletes them, automation creates more, and by December the account holds thousands. Lifecycle policies cut the heads off: expire what nobody restores.',
+    },
+  };
+  // Only reached for an id that is not a boss in CONFIG.
+  const LORE_GENERIC = {
+    title: 'COST ANOMALY',
+    line: 'Something on this account is billing by the gigabyte.',
+    blurb: 'Something on this account is billing by the gigabyte. Find it before Finance does.',
+  };
+
+  function lore(bossId) {
+    const src = Object.prototype.hasOwnProperty.call(LORE, bossId) ? LORE[bossId] : LORE_GENERIC;
+    return { title: src.title, line: src.line, blurb: src.blurb };
+  }
+
+  /* ---------------- glossary and how-to ---------------- */
+  const glossary = [
+    { term: 'FinOps', def: 'the practice of making cloud spend a shared, measured responsibility.' },
+    { term: 'Spend Forecast', def: 'projected spend for the period versus budget.' },
+    { term: 'Budget Ceiling', def: 'the amount Finance agreed to; above it, you explain yourself.' },
+    { term: 'Savings Plan', def: 'a $/hour commitment that discounts compute flexibly.' },
+    { term: 'Reserved Instance', def: 'a 1–3 year commitment to a specific instance family and region.' },
+    { term: 'Rightsizing', def: 'matching an instance to what the workload uses.' },
+    { term: 'Zombie resource', def: 'something still billing that nobody uses.' },
+    { term: 'Cost allocation tag', def: 'metadata that lets spend be attributed to an owner.' },
+    { term: 'NAT Gateway', def: 'managed outbound internet access that bills per GB processed.' },
+    { term: 'Lifecycle policy', def: 'a rule that expires or tiers data automatically.' },
+  ];
+
+  // SPEC 5.8, six lines. Glyphs are plain text characters (no emoji).
+  const howTo = [
+    { glyph: '← ↑ → ↓', text: 'Move with the arrow keys.' },
+    { glyph: '◆', text: 'Green items are savings. Collect them.' },
+    { glyph: '?', text: 'Red items are spend. Avoid them.' },
+    { glyph: '╌╌', text: 'The Budget Ceiling follows your Spend Forecast.' },
+    { glyph: '1 · 2', text: 'Press 1 for a Sonnet Agent (cheap, fast), 2 for an Opus Agent (expensive, powerful).' },
+    { glyph: '★', text: 'Survive twelve months.' },
+  ];
+
+  CS.content = { tip, verdict, cfoLine, lore, glossary, howTo };
+})();
+
+</script>
+<script>
+/* 12-hud.js */
+/* 12-hud.js — CS.hud: the HUD bar (#hud) and the boss bar (#bossbar). Presentation only: reads state, never writes it.
+   update(state) runs every frame, so every displayed value is cached and the DOM is touched only when it changes. */
+(function () {
+  'use strict';
+  const CS = window.CS;
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const MODELS = ['sonnet', 'opus'];
+  const RING_R = 11, RING_C = 2 * Math.PI * RING_R, DOT_COUNT = 16, MAX_AGENT_SLOTS = 3;
+
+  /* ---------------- tiny DOM helpers ---------------- */
+  function h(tag, cls, ...kids) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    for (const k of kids) if (k != null && k !== false) e.append(k);
+    return e;
+  }
+  function sv(tag, attrs) {
+    const e = document.createElementNS(SVGNS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+  function svgFromMarkup(markup, cls) {
+    const d = document.createElement('div');
+    d.innerHTML = markup; // static markup only, never user data
+    const e = d.firstElementChild;
+    if (cls) e.setAttribute('class', cls);
+    return e;
+  }
+  function sfx(name) { if (CS.audio && CS.audio.play) CS.audio.play(name); }
+  const SVG_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">';
+  const ICON_SOUND_ON = SVG_OPEN + '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 9a4 4 0 0 1 0 6"/><path d="M19 6.5a8 8 0 0 1 0 11"/></svg>';
+  const ICON_SOUND_OFF = SVG_OPEN + '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M17 9l5 6"/><path d="M22 9l-5 6"/></svg>';
+  const ICON_SETTINGS = SVG_OPEN + '<path d="M4 7h8"/><path d="M18 7h2"/><path d="M4 12h2"/><path d="M12 12h8"/><path d="M4 17h9"/><path d="M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="17" r="2"/></svg>';
+
+  /* ---------------- module state ---------------- */
+  let root = null, bossRoot = null;
+  let R = null;                       // element refs
+  const last = {};                    // last displayed value per key
+  let rmKey = null;                   // motion setting the 'rm' class was computed for
+  let rmListenerAttached = false;
+  const timers = { pulse: { 1: 0, 2: 0 }, shake: { 1: 0, 2: 0 }, banner: 0 };
+  const money = { shown: 0, from: 0, to: 0, t0: 0, raf: 0, ready: false };
+
+  function put(key, node, text) {
+    if (last[key] !== text) { last[key] = text; node.textContent = text; }
+  }
+  function setClass(key, node, name, on) {
+    if (last[key] !== on) { last[key] = on; node.classList.toggle(name, on); }
+  }
+  function setAttr(key, node, name, value) {
+    if (last[key] !== value) { last[key] = value; node.setAttribute(name, value); }
+  }
+
+  /* ---------------- build ---------------- */
+  function group(cls, aria) {
+    const g = h('div', 'hud-group ' + cls);
+    if (aria) { g.setAttribute('role', 'group'); g.setAttribute('aria-label', aria); }
+    return g;
+  }
+
+  function buildKeyChip(model, n) {
+    const C = CS.CONFIG;
+    const name = model === 'sonnet' ? 'Sonnet Agent' : 'Opus Agent';
+    const chip = h('div', 'key-chip k-' + model);
+    chip.setAttribute('role', 'group');
+    const key = h('span', 'k-key', String(n));
+    key.setAttribute('aria-hidden', 'true');
+    const cost = h('span', 'k-cost', String(C.agents[model].cost));
+    const next = h('div', 'k-next', 'next');
+    chip.append(key, h('div', 'k-body', h('div', 'k-top', h('span', 'k-name', name), cost), next));
+    return { el: chip, cost, next, name };
+  }
+
+  function buildAgentSlot() {
+    const chip = h('div', 'agent-chip');
+    chip.hidden = true;
+    chip.setAttribute('role', 'group');
+    const svg = sv('svg', { viewBox: '0 0 28 28', class: 'a-ring', 'aria-hidden': 'true', focusable: 'false' });
+    const track = sv('circle', { cx: 14, cy: 14, r: RING_R, class: 'ring-track' });
+    const arc = sv('circle', { cx: 14, cy: 14, r: RING_R, class: 'ring-arc' });
+    arc.style.strokeDasharray = RING_C.toFixed(2);
+    const dotsG = sv('g', { class: 'ring-dots' });
+    const dots = [];
+    for (let i = 0; i < DOT_COUNT; i++) {
+      const a = (i / DOT_COUNT) * Math.PI * 2;
+      const d = sv('circle', { cx: (14 + Math.cos(a) * RING_R).toFixed(2), cy: (14 + Math.sin(a) * RING_R).toFixed(2), r: 1.4, class: 'ring-dot' });
+      dotsG.append(d); dots.push(d);
+    }
+    svg.append(track, arc, dotsG);
+    const init = h('span', 'a-init');
+    init.setAttribute('aria-hidden', 'true');
+    const label = h('div', 'a-label');
+    const time = h('div', 'a-time');
+    chip.append(h('div', 'a-ringbox', svg, init), h('div', 'a-body', label, time));
+    return { el: chip, arc, dots, init, label, time, id: null, c: {} };
+  }
+
+  function init(rootEl) {
+    root = rootEl || document.getElementById('hud');
+    bossRoot = document.getElementById('bossbar');
+    if (!root) return;
+    const C = CS.CONFIG;
+    root.replaceChildren();
+    R = { keys: {}, agents: [], steps: [] };
+
+    // Savings
+    const gSav = group('g-savings', 'Savings');
+    R.savings = h('span', 'hud-val', '$0');
+    gSav.append(h('span', 'hud-label', 'Savings'), R.savings);
+
+    // Month chip
+    const gMon = group('g-month', 'Month');
+    R.mHead = h('div', 'm-head');
+    R.mLabel = h('span', 'hud-label m-label', 'Month');
+    R.mName = h('span', 'm-name', C.months[0].name);
+    R.mLock = h('span', 'm-lock'); R.mLock.hidden = true;
+    R.mHead.append(R.mLabel, R.mName, R.mLock);
+    R.mSteps = h('div', 'm-steps');
+    for (let i = 0; i < 6; i++) { const s = h('i'); R.steps.push(s); R.mSteps.append(s); }
+    R.mPts = h('span', 'm-pts', '0/1000');
+    gMon.append(R.mHead, h('div', 'm-row', R.mSteps, R.mPts));
+    R.month = gMon;
+
+    // Spend Forecast
+    const gFc = group('g-forecast', 'Spend Forecast');
+    R.fPct = h('span', 'f-pct', '0%');
+    R.fFill = h('div', 'f-fill');
+    R.fTick = h('div', 'f-tick');
+    R.fMeter = h('div', 'f-meter', R.fFill, R.fTick);
+    R.fMeter.setAttribute('role', 'meter');
+    R.fMeter.setAttribute('aria-label', 'Spend Forecast');
+    R.fMeter.setAttribute('aria-valuemin', '0');
+    R.fMeter.setAttribute('aria-valuemax', '100');
+    R.fMeter.style.setProperty('--amber-at', C.forecast.glowAmberAt + '%');
+    R.fMeter.style.setProperty('--red-at', C.forecast.glowRedAt + '%');
+    gFc.append(h('div', 'f-head', h('span', 'hud-label', 'Spend Forecast'), R.fPct), R.fMeter);
+
+    // Tokens
+    const gTok = group('g-tokens', 'Tokens');
+    R.tokens = h('span', 'hud-val', '0');
+    R.x2 = h('span', 'x2', '×2'); R.x2.hidden = true;
+    R.x2.setAttribute('title', 'Optimizer: all points doubled');
+    gTok.append(h('span', 'hud-label', 'Tokens'), h('div', 't-row', R.tokens, R.x2));
+
+    // Key chips
+    const gKeys = group('g-keys');
+    MODELS.forEach((m, i) => { R.keys[m] = buildKeyChip(m, i + 1); gKeys.append(R.keys[m].el); });
+
+    // Agent chips
+    const gAg = group('g-agents');
+    gAg.setAttribute('role', 'group'); gAg.setAttribute('aria-label', 'Active agents');
+    for (let i = 0; i < MAX_AGENT_SLOTS; i++) { const s = buildAgentSlot(); R.agents.push(s); gAg.append(s.el); }
+
+    // Icon buttons
+    const gIc = group('g-icons');
+    R.mute = h('button', 'icon-btn');
+    R.mute.type = 'button';
+    R.mute.setAttribute('aria-label', 'Mute sound');
+    R.mute.title = 'Mute (M)';
+    R.mute.append(svgFromMarkup(ICON_SOUND_ON, 'i-on'), svgFromMarkup(ICON_SOUND_OFF, 'i-off'));
+    R.mute.addEventListener('click', () => {
+      const st = CS.state && CS.state.current;
+      const on = !(st && st.settings && st.settings.sound === false);
+      sfx('uiToggle');
+      if (CS.main && CS.main.setSetting) CS.main.setSetting('sound', !on);
+    });
+    R.settings = h('button', 'icon-btn');
+    R.settings.type = 'button';
+    R.settings.setAttribute('aria-label', 'Settings');
+    R.settings.title = 'Settings (S)';
+    R.settings.append(svgFromMarkup(ICON_SETTINGS));
+    R.settings.addEventListener('click', () => {
+      sfx('uiClick');
+      CS.bus.emit('ui:action', { action: 'settings' });
+    });
+    gIc.append(R.mute, R.settings);
+
+    // Banner pill
+    R.banner = h('div', 'banner-pill');
+    R.banner.setAttribute('role', 'status');
+    R.banner.setAttribute('aria-live', 'polite');
+
+    root.append(gSav, gMon, gFc, gTok, gKeys, gAg, gIc, R.banner);
+
+    // Boss bar: visual text is aria-hidden; one polite sr-only region announces only meaningful changes.
+    if (bossRoot) {
+      bossRoot.setAttribute('aria-live', 'off');
+      bossRoot.replaceChildren();
+      R.boss = h('div', 'boss');
+      R.bossText = h('div', 'boss-text');
+      R.bossText.setAttribute('aria-hidden', 'true');
+      R.bossSr = h('span', 'sr-only');
+      R.bossSr.setAttribute('aria-live', 'polite');
+      R.bossFill = h('i', 'boss-fill');
+      const track = h('div', 'boss-track', R.bossFill);
+      track.setAttribute('aria-hidden', 'true');
+      R.boss.append(R.bossText, R.bossSr, track);
+      R.boss.hidden = true;
+      bossRoot.append(R.boss);
+    }
+
+    for (const k in last) delete last[k];
+    money.ready = false; money.shown = 0; money.to = 0;
+    if (!rmListenerAttached && window.matchMedia) {
+      rmListenerAttached = true;
+      const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+      const onChange = () => { rmKey = null; };
+      if (mq.addEventListener) mq.addEventListener('change', onChange);
+    }
+    rmKey = null;
+  }
+
+  /* ---------------- per-frame update ---------------- */
+  function syncMotion(state) {
+    const m = (state.settings && state.settings.motion) || 'system';
+    if (m === rmKey) return;
+    rmKey = m;
+    const rm = CS.util.reducedMotion();
+    last.rm = rm;
+    root.classList.toggle('rm', rm);
+  }
+
+  function writeMoney() {
+    put('savings', R.savings, CS.util.fmtUSD(money.shown));
+  }
+  function moneyStep(now) {
+    money.raf = 0;
+    const ms = CS.CONFIG.fx.countUpMs;
+    const k = Math.min(1, (now - money.t0) / ms);
+    money.shown = Math.round(CS.util.lerp(money.from, money.to, CS.util.easeOutQuad(k)));
+    writeMoney();
+    if (k < 1) money.raf = requestAnimationFrame(moneyStep);
+  }
+  function setSavings(usd) {
+    if (money.ready && usd === money.to) return;
+    money.to = usd;
+    if (!money.ready || last.rm || !window.requestAnimationFrame) {
+      money.ready = true;
+      money.shown = usd;
+      writeMoney();
+      return;
+    }
+    money.from = money.shown;
+    money.t0 = performance.now();
+    if (!money.raf) money.raf = requestAnimationFrame(moneyStep);
+  }
+
+  function bossProgress(b) {
+    if (!b) return 0;
+    if (b.defeated) return 1;
+    const C = CS.CONFIG.bosses;
+    if (b.id === 'nat_beast') return CS.util.clamp((b.count || 0) / (b.toWin || C.nat_beast.endpointsToWin), 0, 1);
+    if (b.id === 'snapshot_hydra') return CS.util.clamp((b.timerMs || 0) / (b.surviveMs || C.snapshot_hydra.surviveMs), 0, 1);
+    return 0;
+  }
+
+  function mmss(ms) {
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  function updateBoss(state) {
+    if (!R.boss) return;
+    const b = state.boss;
+    if (!b) {
+      if (last.bossKey !== 'none') {
+        last.bossKey = 'none'; last.bossText = null; last.bossFill = null; last.bossSr = null;
+        R.boss.hidden = true; R.bossText.textContent = ''; R.bossSr.textContent = '';
+      }
+      return;
+    }
+    const cfg = CS.CONFIG.bosses[b.id];
+    const name = (cfg ? cfg.name : String(b.id)).toUpperCase();
+    let text, sr;
+    if (b.id === 'nat_beast') {
+      const need = b.toWin || (cfg && cfg.endpointsToWin) || 5;
+      const count = Math.min(b.count || 0, need);
+      text = name + ' — Endpoints ' + count + '/' + need;
+      sr = cfg.name + ': VPC Endpoints ' + count + ' of ' + need;
+    } else {
+      const total = b.surviveMs || (cfg && cfg.surviveMs) || 30000;
+      text = name + ' — ' + mmss(total - (b.timerMs || 0)) + ' — Snapshots ' + (b.count || 0);
+      sr = cfg.name + ': survive ' + Math.round(total / 1000) + ' seconds';
+    }
+    if (b.defeated) text += ' — Defeated';
+    if (last.bossKey !== b.id) { last.bossKey = b.id; R.boss.hidden = false; }
+    put('bossText', R.bossText, text);
+    const srKey = b.id === 'nat_beast' ? sr : b.id;
+    if (last.bossSrKey !== srKey) { last.bossSrKey = srKey; R.bossSr.textContent = sr; }
+    const fill = Math.round(bossProgress(b) * 1000) / 10;
+    if (last.bossFill !== fill) { last.bossFill = fill; R.bossFill.style.width = fill + '%'; }
+    setClass('bossDone', R.boss, 'is-done', !!b.defeated);
+  }
+
+  function updateKeys(state) {
+    const C = CS.CONFIG;
+    const full = state.agents.length >= C.agents.maxActive;
+    MODELS.forEach((m) => {
+      const k = R.keys[m];
+      const cost = C.agents[m].cost;
+      const cycle = C.agents[m].cycle;
+      const nextId = cycle[((state.agentCycle && state.agentCycle[m]) || 0) % cycle.length];
+      const nextLabel = C.agents.labels[nextId] || nextId;
+      const affordable = state.tokens >= cost;
+      const cooling = ((state.keyCooldown && state.keyCooldown[m]) || 0) > 0;
+      const disabled = !affordable || full || cooling;
+      put('kn_' + m, k.next, 'next ' + nextLabel);
+      setClass('kd_' + m, k.el, 'is-disabled', disabled);
+      setClass('kr_' + m, k.el, 'is-ready', !disabled);
+      const why = !affordable ? 'not enough Tokens' : full ? 'maximum agents active' : cooling ? 'cooling down' : 'ready';
+      setAttr('ka_' + m, k.el, 'aria-label',
+        k.name + ', key ' + (m === 'sonnet' ? 1 : 2) + ', costs ' + cost + ' Tokens, next ability ' + nextLabel + ', ' + why);
+    });
+  }
+
+  function updateAgents(state) {
+    const C = CS.CONFIG;
+    for (let i = 0; i < MAX_AGENT_SLOTS; i++) {
+      const slot = R.agents[i];
+      const a = state.agents[i];
+      if (!a) {
+        if (slot.id !== null) { slot.id = null; slot.c = {}; slot.el.hidden = true; }
+        continue;
+      }
+      if (slot.id !== a.id) {
+        slot.id = a.id; slot.c = {};
+        slot.el.hidden = false;
+        slot.el.className = 'agent-chip a-' + a.model;
+        slot.init.textContent = a.model === 'opus' ? 'O' : 'S';
+        slot.label.textContent = C.agents.labels[a.ability] || a.ability;
+        slot.el.setAttribute('aria-label', (a.model === 'opus' ? 'Opus Agent' : 'Sonnet Agent') + ': ' + (C.agents.labels[a.ability] || a.ability));
+      }
+      const c = slot.c;
+      const deploying = a.phase === 'deploying';
+      if (c.deploying !== deploying) {
+        c.deploying = deploying;
+        slot.el.classList.toggle('is-deploying', deploying);
+        slot.label.textContent = deploying ? 'thinking…' : (C.agents.labels[a.ability] || a.ability);
+        slot.time.hidden = deploying;
+      }
+      if (deploying) {
+        const total = a.deployTotalMs || C.agents.opus.deployMs || 1;
+        const frac = CS.util.clamp(1 - (a.deployMs || 0) / total, 0, 1);
+        const lit = Math.round(frac * DOT_COUNT);
+        if (c.lit !== lit) {
+          c.lit = lit;
+          for (let d = 0; d < DOT_COUNT; d++) slot.dots[d].classList.toggle('on', d < lit);
+        }
+      } else {
+        const frac = CS.util.clamp((a.remainingMs || 0) / (a.durationMs || 1), 0, 1);
+        const q = Math.round(frac * 200);
+        if (c.ring !== q) { c.ring = q; slot.arc.style.strokeDashoffset = (RING_C * (1 - q / 200)).toFixed(2); }
+        const t = (Math.max(0, a.remainingMs || 0) / 1000).toFixed(1) + 's';
+        if (c.time !== t) { c.time = t; slot.time.textContent = t; }
+      }
+    }
+  }
+
+  function update(state) {
+    if (!R || !state) return;
+    const C = CS.CONFIG;
+    syncMotion(state);
+
+    // Savings
+    setSavings(state.points * C.economy.usdPerPoint);
+
+    // Month chip
+    const mc = C.months[state.month.index] || C.months[0];
+    put('mName', R.mName, mc.name);
+    const adv = mc.pointsToAdvance;
+    let filled, ptsText;
+    if (adv) {
+      const p = Math.min(Math.floor(state.month.points), adv);
+      filled = Math.min(6, Math.floor((p / adv) * 6));
+      ptsText = p + '/' + adv;
+    } else {
+      filled = Math.min(6, Math.floor(bossProgress(state.boss) * 6));
+      ptsText = 'BOSS';
+    }
+    put('mPts', R.mPts, ptsText);
+    if (last.steps !== filled) {
+      last.steps = filled;
+      for (let i = 0; i < 6; i++) R.steps[i].classList.toggle('on', i < filled);
+    }
+    setAttr('mAria', R.month, 'aria-label', 'Month ' + mc.full + ', ' + (adv ? ptsText.replace('/', ' of ') + ' points' : 'boss month'));
+    const lock = state.snake.lock;
+    const lockText = lock && lock.active ? 'Committed ' + (Math.max(0, lock.remainingMs) / 1000).toFixed(1) + 's' : '';
+    if (last.lock !== lockText) {
+      last.lock = lockText;
+      R.mLock.textContent = lockText;
+      R.mLock.hidden = !lockText;
+      R.mHead.classList.toggle('is-locked', !!lockText);
+    }
+
+    // Spend Forecast
+    const fv = state.forecast.value;
+    const fr = Math.round(fv);
+    put('fPct', R.fPct, fr + '%');
+    const fw = Math.round(CS.util.clamp(fv, 0, 100) * 10) / 10;
+    if (last.fw !== fw) { last.fw = fw; R.fFill.style.width = fw + '%'; }
+    const band = fv <= C.forecast.glowAmberAt ? 'ok' : fv <= C.forecast.glowRedAt ? 'warn' : 'danger';
+    if (last.band !== band) { last.band = band; R.fPct.className = 'f-pct' + (band === 'ok' ? '' : ' is-' + band); }
+    const cr = state.ceiling.row;
+    if (last.cr !== cr) {
+      last.cr = cr;
+      const frac = CS.util.clamp(cr / C.grid.maxDropRows, 0, 1);
+      R.fTick.style.left = (frac * 100).toFixed(2) + '%';
+      R.fTick.title = 'Budget Ceiling';
+    }
+    if (last.fr !== fr || last.cr2 !== cr) {
+      last.fr = fr; last.cr2 = cr;
+      R.fMeter.setAttribute('aria-valuenow', String(fr));
+      R.fMeter.setAttribute('aria-valuetext', fr + '%, Budget Ceiling ' + Math.round((cr / C.grid.maxDropRows) * 100) + '% of the way down');
+    }
+
+    // Tokens
+    put('tokens', R.tokens, String(Math.floor(state.tokens)));
+    const x2 = state.multiplier === 2;
+    if (last.x2 !== x2) { last.x2 = x2; R.x2.hidden = !x2; }
+
+    updateKeys(state);
+    updateAgents(state);
+    updateBoss(state);
+
+    // Mute button
+    const snd = !(state.settings && state.settings.sound === false);
+    if (last.snd !== snd) {
+      last.snd = snd;
+      R.mute.classList.toggle('is-muted', !snd);
+      R.mute.setAttribute('aria-label', snd ? 'Mute sound' : 'Unmute sound');
+      R.mute.setAttribute('aria-pressed', String(!snd));
+      R.mute.title = (snd ? 'Mute' : 'Unmute') + ' (M)';
+    }
+  }
+
+  /* ---------------- imperative effects ---------------- */
+  function chipFor(n) { return R && R.keys[n === 2 ? 'opus' : 'sonnet'].el; }
+
+  function pulseKey(n) {
+    if (!R) return;
+    const key = n === 2 ? 2 : 1, chip = chipFor(key);
+    chip.classList.add('pulse');
+    clearTimeout(timers.pulse[key]);
+    timers.pulse[key] = setTimeout(() => chip.classList.remove('pulse'), CS.CONFIG.agents.firstAffordablePulseMs);
+  }
+
+  function shakeKey(n) {
+    if (!R) return;
+    const key = n === 2 ? 2 : 1, chip = chipFor(key);
+    chip.classList.remove('shake');
+    void chip.offsetWidth; // restart the animation
+    chip.classList.add('shake');
+    clearTimeout(timers.shake[key]);
+    timers.shake[key] = setTimeout(() => chip.classList.remove('shake'), 220);
+  }
+
+  function banner(text, ms) {
+    if (!R) return;
+    R.banner.textContent = text;
+    R.banner.classList.add('show');
+    clearTimeout(timers.banner);
+    timers.banner = setTimeout(() => R.banner.classList.remove('show'), ms > 0 ? ms : 3000);
+  }
+
+  CS.hud = { init, update, pulseKey, shakeKey, banner };
+})();
+
+</script>
+<script>
+/* 13-toast.js */
+/* 13-toast.js — CS.toast: stacked, queued notifications rendered into #toasts (SPEC 5.2, 6.4).
+   Max CONFIG.fx.maxToasts visible, each CONFIG.fx.toastMs (or opts.ms); the rest queue (cap 6, oldest dropped).
+   Styling lives in 20-hud.css (.toast*). The container is aria-live="polite" and ignores the pointer. */
+(function () {
+  'use strict';
+  const CS = window.CS;
+  const QUEUE_CAP = 6, OUT_MS = 200;
+  const DEFAULT_GLYPH = { ok: '✓', danger: '!', info: 'i' };
+
+  const visible = [];   // { el, text, timer }
+  const queue = [];     // { text, kind, glyph, ms }
+
+  function host() { return document.getElementById('toasts'); }
+
+  function build(item) {
+    const el = document.createElement('div');
+    el.className = 'toast toast-' + item.kind;
+    if (CS.util.reducedMotion()) el.classList.add('rm');
+    const g = document.createElement('span');
+    g.className = 'toast-glyph';
+    g.setAttribute('aria-hidden', 'true');
+    g.textContent = item.glyph;
+    const t = document.createElement('span');
+    t.className = 'toast-text';
+    t.textContent = item.text;
+    el.append(g, t);
+    return el;
+  }
+
+  let leaving = 0;
+
+  function dismiss(rec) {
+    const i = visible.indexOf(rec);
+    if (i === -1) return;
+    visible.splice(i, 1);
+    clearTimeout(rec.timer);
+    leaving++;
+    rec.el.classList.remove('in');
+    rec.el.classList.add('out');
+    // The next toast waits for the fade so no more than the allowed number are ever on screen.
+    setTimeout(() => { rec.el.remove(); leaving--; pump(); }, OUT_MS);
+  }
+
+  function start(item) {
+    const h = host();
+    if (!h) return;
+    const el = build(item);
+    const rec = { el, text: item.text, timer: 0 };
+    visible.push(rec);
+    h.append(el);
+    void el.offsetWidth;                       // commit the start state (opacity 0, 8 px below)
+    requestAnimationFrame(() => el.classList.add('in'));
+    rec.timer = setTimeout(() => dismiss(rec), item.ms);
+  }
+
+  function pump() {
+    const max = (CS.CONFIG && CS.CONFIG.fx.maxToasts) || 2;
+    while (queue.length && visible.length + leaving < max) start(queue.shift());
+  }
+
+  function show(text, opts) {
+    const o = opts || {};
+    const kind = o.kind === 'ok' || o.kind === 'danger' ? o.kind : 'info';
+    const str = String(text == null ? '' : text);
+    if (!str) return;
+    const ms = o.ms > 0 ? o.ms : ((CS.CONFIG && CS.CONFIG.fx.toastMs) || 2400);
+    // The same message already on screen only refreshes its timer; the same message already queued is dropped.
+    const same = visible.find(v => v.text === str);
+    if (same) {
+      clearTimeout(same.timer);
+      same.timer = setTimeout(() => dismiss(same), ms);
+      return;
+    }
+    if (queue.some(q => q.text === str)) return;
+    queue.push({ text: str, kind, glyph: o.glyph || DEFAULT_GLYPH[kind], ms });
+    while (queue.length > QUEUE_CAP) queue.shift();
+    pump();
+  }
+
+  CS.toast = { show };
+})();
+
+</script>
+<script>
+/* 14-screens.js */
+/* 14-screens.js — CS.screens: every full-screen view and overlay (SPEC 5.1-5.9), rendered into #screens.
+   Presentation only: reads the data shapes in CONTRACTS §4, never writes game state. Styles: 30-screens.css, 40-receipt.css.
+   Buttons emit ui:click (ui:toggle for toggles) and, for game actions, ui:action {action}; main plays those sounds.
+   printTick and cashRegister are played here. No innerHTML with data: every dynamic string goes through textContent. */
+(function () {
+  'use strict';
+  const CS = window.CS;
+
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const OVERLAYS = ['settings', 'howto', 'smallscreen'];
+  const END_SCREENS = ['gameover', 'victory'];
+  const CFO_SCREENS = ['invoice', 'gameover', 'victory'];
+  const Z = { start: 1, pause: 2, invoice: 2, gameover: 2, victory: 2, howto: 4, smallscreen: 4, settings: 5, crash: 6 };
+  const LEAVE_MS = 200, LEAVE_RM_MS = 150;
+  const FOCUSABLE = 'button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+
+  const reg = {};          // name -> record of an open (not leaving) screen
+  let seq = 0, uid = 0;
+  const narr = { state: '', msg: '' };   // narrator status shown in Settings; never holds the key
+
+  /* ---------------- tiny helpers ---------------- */
+  function h(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function sv(tag, attrs) {
+    const e = document.createElementNS(SVGNS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+  function add(parent, ...nodes) { for (const n of nodes) if (n != null && n !== false) parent.append(n); return parent; }
+  function emit(ev, payload) { if (CS.bus) CS.bus.emit(ev, payload); }
+  function play(name) { if (CS.audio && CS.audio.play) CS.audio.play(name); }
+  function rm() { return !!(CS.util && CS.util.reducedMotion && CS.util.reducedMotion()); }
+  function usd(n) { return CS.util.fmtUSD(n); }
+  function settingsNow() { const s = CS.state && CS.state.current; return (s && s.settings) || {}; }
+  function setSetting(k, v) { if (CS.main && CS.main.setSetting) CS.main.setSetting(k, v); }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+  function id(prefix) { return prefix + '-' + (++uid); }
+  function host() {
+    let r = document.getElementById('screens');
+    if (!r) { r = h('div'); r.id = 'screens'; document.body.append(r); }
+    return r;
+  }
+  function later(rec, fn, ms) {
+    const t = setTimeout(() => { if (reg[rec.name] === rec) fn(); }, ms);
+    rec.timers.push(t);
+    return t;
+  }
+
+  /* A real <button>. opts: primary, key (shortcut hint), action (ui:action), onClick, toggle (emits ui:toggle instead of ui:click), cls. */
+  function button(label, opts) {
+    const o = opts || {};
+    const b = h('button', 'btn' + (o.primary ? ' btn-primary' : '') + (o.cls ? ' ' + o.cls : ''), label);
+    b.type = 'button';
+    if (o.key) { b.dataset.key = o.key; b.setAttribute('aria-keyshortcuts', o.key); }
+    if (o.autofocus) b.dataset.autofocus = '1';
+    b.addEventListener('click', e => {
+      emit(o.toggle ? 'ui:toggle' : 'ui:click');
+      if (o.onClick) o.onClick(e, b);
+      if (o.action) emit('ui:action', { action: o.action });
+    });
+    return b;
+  }
+
+  function focusables(root) {
+    return Array.from(root.querySelectorAll(FOCUSABLE)).filter(el => el.getClientRects().length > 0 && !el.closest('[hidden]'));
+  }
+  function focusFirst(rec) {
+    const list = focusables(rec.el);
+    const pick = list.find(e => e.dataset.autofocus) || list[0];
+    if (pick) pick.focus({ preventScroll: true });
+  }
+
+  function topRec(names) {
+    let best = null;
+    for (const n in reg) {
+      if (names && names.indexOf(n) === -1) continue;
+      const r = reg[n];
+      if (!best || Z[n] > Z[best.name] || (Z[n] === Z[best.name] && r.seq > best.seq)) best = r;
+    }
+    return best;
+  }
+
+  /* ---------------- open / close ---------------- */
+  const builders = {};
+
+  function show(name, data) {
+    const build = builders[name];
+    if (!build) return;
+    if (reg[name]) {
+      if (OVERLAYS.indexOf(name) !== -1) { focusFirst(reg[name]); return; }
+      dropNow(name);
+    }
+    const rec = { name, seq: ++seq, data, timers: [], offs: [], opener: null, el: null, body: null };
+    if (OVERLAYS.indexOf(name) !== -1) rec.opener = document.activeElement;
+    const sec = h('section', 'scr scr-' + name);
+    sec.style.zIndex = String(Z[name]);
+    sec.dataset.screen = name;
+    if (rm()) sec.classList.add('rm');
+    const dim = h('div', 'scr-dim');
+    const body = h('div', 'scr-body');
+    rec.el = sec; rec.body = body;
+    reg[name] = rec;
+    try {
+      build(body, data || {}, rec);
+    } catch (err) {
+      delete reg[name];
+      throw err;
+    }
+    sec.append(dim, body);
+    if (rec.beforeMount) rec.beforeMount(sec);
+    host().append(sec);
+    if (rec.mounted) rec.mounted();
+    focusFirst(rec);
+  }
+
+  function teardown(rec) {
+    rec.timers.forEach(clearTimeout);
+    rec.timers = [];
+    rec.offs.forEach(fn => { try { fn(); } catch (e) { /* teardown must finish */ } });
+    rec.offs = [];
+  }
+
+  function dropNow(name) {
+    const rec = reg[name];
+    if (!rec) return;
+    delete reg[name];
+    teardown(rec);
+    rec.el.remove();
+  }
+
+  function hide(name) {
+    const rec = reg[name];
+    if (!rec) return;
+    delete reg[name];
+    teardown(rec);
+    const el = rec.el;
+    el.inert = true;
+    el.classList.add('leaving');
+    if (rm()) el.classList.add('rm');
+    setTimeout(() => el.remove(), rm() ? LEAVE_RM_MS + 30 : LEAVE_MS + 30);
+    if (rec.opener) {
+      const o = rec.opener;
+      if (o !== document.body && document.contains(o) && typeof o.focus === 'function' && !o.closest('.leaving')) o.focus({ preventScroll: true });
+    }
+  }
+
+  function isOpen(name) { return !!reg[name]; }
+
+  /* Keyboard: Escape closes the topmost overlay (and stops there); Tab stays inside the topmost open screen. */
+  window.addEventListener('keydown', e => {
+    const top = topRec(null);
+    if (!top) return;
+    if (e.key === 'Escape') {
+      const ov = topRec(OVERLAYS);
+      if (ov) { e.preventDefault(); e.stopImmediatePropagation(); hide(ov.name); }
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const list = focusables(top.el);
+    if (!list.length) { e.preventDefault(); return; }
+    const first = list[0], last = list[list.length - 1], a = document.activeElement;
+    if (!top.el.contains(a)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+    else if (e.shiftKey && a === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus(); }
+  }, true);
+
+  function dialog(rec, labelledBy) {
+    rec.el.setAttribute('role', 'dialog');
+    rec.el.setAttribute('aria-modal', 'true');
+    if (labelledBy) rec.el.setAttribute('aria-labelledby', labelledBy);
+  }
+
+  /* ---------------- shared pieces ---------------- */
+  function kbdStrip(items) {
+    const strip = h('div', 'keystrip');
+    items.forEach(([k, label]) => {
+      const it = h('span', 'ks');
+      add(it, h('kbd', 'kbd', k), h('span', null, label));
+      strip.append(it);
+    });
+    return strip;
+  }
+
+  function seg(group, label, options, current, onPick) {
+    const wrap = h('div', 'seg');
+    wrap.setAttribute('role', 'radiogroup');
+    wrap.setAttribute('aria-label', label);
+    const btns = options.map(([value, text]) => {
+      const b = h('button', 'seg-btn', text);
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.dataset.value = value;
+      b.addEventListener('click', () => { onPick(value); set(value); emit('ui:toggle'); });
+      wrap.append(b);
+      return b;
+    });
+    function set(v) { btns.forEach(b => b.setAttribute('aria-checked', String(b.dataset.value === v))); }
+    set(current);
+    wrap.set = set;
+    return wrap;
+  }
+
+  function cfoBlock() {
+    const root = h('div', 'cfo');
+    const av = h('div', 'cfo-avatar');
+    av.setAttribute('aria-hidden', 'true');
+    const svg = sv('svg', { viewBox: '0 0 40 40', width: 40, height: 40 });
+    svg.append(
+      sv('circle', { cx: 20, cy: 20, r: 19.5, class: 'av-bg' }),
+      sv('path', { d: 'M5 36 C8 27 14 25 20 25 C26 25 32 27 35 36 A19.5 19.5 0 0 1 5 36 Z', class: 'av-suit' }),
+      sv('path', { d: 'M15 25.5 L20 32 L25 25.5 Z', class: 'av-shirt' }),
+      sv('circle', { cx: 20, cy: 15, r: 6, class: 'av-head' }),
+      sv('path', { d: 'M18.4 27.5 H21.6 L22.6 31 L20 38 L17.4 31 Z', class: 'av-tie' }),
+    );
+    av.append(svg);
+    const col = h('div', 'cfo-col');
+    const who = h('div', 'cfo-who label', 'CFO');
+    const bubble = h('div', 'bubble');
+    bubble.setAttribute('role', 'status');
+    bubble.setAttribute('aria-live', 'polite');
+    const text = h('div', 'bubble-text');
+    const typing = h('span', 'typing');
+    typing.setAttribute('aria-label', 'CFO is typing');
+    typing.append(h('i'), h('i'), h('i'));
+    text.append(typing);
+    bubble.append(text);
+    const model = h('div', 'cfo-model');
+    add(col, who, bubble, model);
+    add(root, av, col);
+    return { el: root, text, model };
+  }
+
+  function setCfoLine(text, modelLabel) {
+    const rec = topRec(CFO_SCREENS);
+    if (!rec || !rec.cfo) return;
+    const t = rec.cfo.text;
+    t.replaceChildren(document.createTextNode(String(text == null ? '' : text)));
+    t.classList.remove('fade');
+    void t.offsetWidth;
+    t.classList.add('fade');
+    rec.cfo.model.textContent = modelLabel || '';
+  }
+
+  /* ---------------- START ---------------- */
+  builders.start = function (body, data, rec) {
+    rec.el.setAttribute('role', 'region');
+    rec.el.setAttribute('aria-label', 'Cost Snake title screen');
+    const hero = h('div', 'start-hero');
+    const title = h('h1', 'title', 'COST SNAKE');
+    const sub = h('p', 'subtitle');
+    add(sub, h('span', 'sub-opus', 'Opus'), document.createTextNode(' vs '), h('span', 'sub-sonnet', 'Sonnet'), document.createTextNode(' Edition'));
+    const actions = h('div', 'start-actions');
+    const startBtn = button('Start', {
+      primary: true, key: 'Enter', action: 'start',
+      onClick: () => { if (data.firstVisit) CS.persist.set('seenHint', true); },
+    });
+    add(actions, startBtn,
+      button('How to play', { key: 'H', action: 'howto' }),
+      button('Settings', { key: 'S', action: 'settings' }));
+    add(hero,
+      h('p', 'eyebrow label', 'A FinOps game'), title, sub,
+      h('p', 'tagline', 'Every resource has a price.'),
+      kbdStrip([['← ↑ → ↓', 'move'], ['1', 'Sonnet Agent'], ['2', 'Opus Agent'], ['P', 'pause']]),
+      actions);
+    if (data.firstVisit) {
+      const hint = h('div', 'start-hint');
+      hint.setAttribute('role', 'note');
+      const dismiss = h('button', 'btn-link', 'Dismiss');
+      dismiss.type = 'button';
+      dismiss.addEventListener('click', () => {
+        emit('ui:click');
+        CS.persist.set('seenHint', true);
+        hint.remove();
+        startBtn.focus();
+      });
+      add(hint, h('span', null, 'Collect green savings, avoid red spend, and keep the ceiling up.'), dismiss);
+      hero.append(hint);
+    }
+    const foot = h('p', 'start-foot mono');
+    foot.textContent = 'v' + (data.version || CS.CONFIG.version) + ' · seed ' + data.seed + ' · ' + CS.CONFIG.credits;
+    add(body, hero, foot);
+  };
+
+  /* ---------------- PAUSE ---------------- */
+  builders.pause = function (body, d, rec) {
+    const C = CS.CONFIG;
+    const card = h('div', 'card scr-card pause-card');
+    const tid = id('t');
+    dialog(rec, tid);
+    const title = h('h2', 'panel-title', 'Paused');
+    title.id = tid;
+    const legend = h('div', 'legend');
+    add(legend, h('div', 'label', 'Legend'),
+      h('p', 'legend-len', plural(d.length || 0, 'segment', 'segments') + ' long'));
+    const ow = h('div', 'ow');
+    const optim = h('span', 'ow-opt');
+    add(optim, h('b', 'mono', (d.optimizedPct || 0) + '%'), document.createTextNode(' OPTIMIZED'));
+    const waste = h('span', 'ow-waste');
+    add(waste, h('b', 'mono', (d.wastePct || 0) + '%'), document.createTextNode(' WASTE'));
+    add(ow, optim, waste);
+    const owBar = h('div', 'ow-bar');
+    owBar.setAttribute('aria-hidden', 'true');
+    const optFill = h('i', 'ow-bar-opt');
+    optFill.style.flexGrow = String(d.optimizedPct || 0);
+    const wasteFill = h('i', 'ow-bar-waste');
+    wasteFill.style.flexGrow = String(d.wastePct || 0);
+    add(owBar, optFill, wasteFill);
+    const stack = h('div', 'stack');
+    stack.setAttribute('aria-hidden', 'true');
+    const list = h('ul', 'svc-list');
+    (d.services || []).forEach(s => {
+      const color = CS.util.svc(s.service).color;
+      if (s.count > 0) {
+        const part = h('i');
+        part.style.flexGrow = String(s.count);
+        part.style.background = color;
+        part.title = s.label + ' ' + s.pct + '%';
+        stack.append(part);
+      }
+      const li = h('li', 'svc-item');
+      const g = h('span', 'svc-glyph mono', s.glyph);
+      g.style.color = color;
+      g.setAttribute('aria-hidden', 'true');
+      add(li, g, h('span', 'svc-name', s.label), h('span', 'svc-pct mono', s.pct + '%'));
+      list.append(li);
+    });
+    add(legend, ow, owBar, h('div', 'label legend-sub', 'By service'), stack, list);
+    const controls = kbdStrip([['← ↑ → ↓', 'move'], ['1', 'Sonnet Agent'], ['2', 'Opus Agent'], ['P', 'pause'], ['M', 'mute']]);
+    controls.classList.add('controls');
+    const actions = h('div', 'btn-row');
+    add(actions,
+      button('Resume', { primary: true, key: 'Enter', action: 'resume' }),
+      button('Restart', { key: 'R', action: 'restart' }),
+      button('Settings', { key: 'S', action: 'settings' }),
+      button('Quit to title', { key: 'Q', action: 'title' }));
+    add(card, title, legend, controls, actions);
+    body.append(card);
+  };
+
+  /* ---------------- SETTINGS ---------------- */
+  builders.settings = function (body, d, rec) {
+    const C = CS.CONFIG;
+    const card = h('div', 'card scr-card settings-card');
+    const tid = id('t');
+    dialog(rec, tid);
+    const title = h('h2', 'panel-title', 'Settings');
+    title.id = tid;
+    const st = settingsNow();
+
+    /* Sound */
+    const secSound = h('section', 'set-sec');
+    secSound.append(h('h3', 'label', 'Sound'));
+    const soundRow = h('div', 'set-row');
+    const soundLabel = h('span', 'set-name', 'Sound');
+    const soundBtn = h('button', 'btn toggle');
+    soundBtn.type = 'button';
+    soundBtn.setAttribute('role', 'switch');
+    soundBtn.dataset.key = 'M';
+    soundBtn.setAttribute('aria-keyshortcuts', 'M');
+    soundBtn.setAttribute('aria-label', 'Sound');
+    const syncSound = () => {
+      const on = settingsNow().sound !== false;
+      soundBtn.textContent = on ? 'On' : 'Off';
+      soundBtn.setAttribute('aria-checked', String(on));
+    };
+    soundBtn.addEventListener('click', () => {
+      setSetting('sound', !(settingsNow().sound !== false));
+      syncSound();
+      emit('ui:toggle');
+    });
+    syncSound();
+    add(soundRow, soundLabel, soundBtn);
+
+    const volRow = h('div', 'set-row');
+    const volId = id('vol');
+    const volLabel = h('label', 'set-name', 'Volume');
+    volLabel.htmlFor = volId;
+    const volWrap = h('div', 'vol-wrap');
+    const vol = h('input', 'range');
+    vol.type = 'range'; vol.min = '0'; vol.max = '100'; vol.step = '1'; vol.id = volId;
+    const volOut = h('output', 'vol-out mono');
+    const showVol = () => { volOut.textContent = vol.value + '%'; };
+    vol.value = String(Math.round((st.volume == null ? 0.8 : st.volume) * 100));
+    vol.addEventListener('input', () => { showVol(); setSetting('volume', Number(vol.value) / 100); });
+    vol.addEventListener('change', () => emit('ui:click'));
+    showVol();
+    add(volWrap, vol, volOut);
+    add(volRow, volLabel, volWrap);
+    add(secSound, soundRow, volRow);
+
+    /* Motion */
+    const secMotion = h('section', 'set-sec');
+    secMotion.append(h('h3', 'label', 'Motion'));
+    const motionRow = h('div', 'set-row');
+    const motion = seg('motion', 'Motion', [['system', 'System'], ['reduced', 'Reduced'], ['full', 'Full']],
+      st.motion || 'system', v => setSetting('motion', v));
+    add(motionRow, h('span', 'set-name', 'Animation'), motion);
+    secMotion.append(motionRow);
+
+    /* CFO narrator */
+    const secCfo = h('section', 'set-sec');
+    secCfo.append(h('h3', 'label', 'CFO narrator (Claude)'));
+    const keyId = id('key');
+    const keyLabel = h('label', 'set-name', 'API key');
+    keyLabel.htmlFor = keyId;
+    const key = h('input', 'field mono');
+    key.id = keyId; key.type = 'password'; key.autocomplete = 'off'; key.spellcheck = false;
+    key.setAttribute('autocapitalize', 'off');
+    key.setAttribute('data-lpignore', 'true');
+    const hasKey = () => !!(CS.narrator && CS.narrator.hasKey && CS.narrator.hasKey());
+    key.placeholder = hasKey() ? 'Key held in memory for this tab' : 'Paste an Anthropic API key';
+    const showBtn = h('button', 'btn', 'Show');
+    showBtn.type = 'button';
+    showBtn.setAttribute('aria-pressed', 'false');
+    showBtn.addEventListener('click', () => {
+      const on = key.type === 'password';
+      key.type = on ? 'text' : 'password';
+      showBtn.setAttribute('aria-pressed', String(on));
+      emit('ui:toggle');
+    });
+    const keyRow = h('div', 'key-row');
+    add(keyRow, key, showBtn);
+
+    const status = h('p', 'status');
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    const paintStatus = () => {
+      let text, cls = '';
+      if (narr.state === 'busy') text = 'Testing…';
+      else if (narr.state === 'ok' && hasKey()) { text = 'Connected'; cls = 'is-ok'; }
+      else if (narr.state === 'err' && hasKey()) { text = narr.msg; cls = 'is-err'; }
+      else text = hasKey() ? 'Key set' : 'Not set';
+      status.textContent = text;
+      status.className = 'status' + (cls ? ' ' + cls : '');
+    };
+    key.addEventListener('input', () => {
+      if (CS.narrator) CS.narrator.setKey(key.value);
+      narr.state = ''; narr.msg = '';
+      paintStatus();
+    });
+
+    const testBtn = button('Test connection', {
+      onClick: async (e, b) => {
+        if (narr.state === 'busy') return;
+        if (!hasKey()) { narr.state = ''; paintStatus(); return; }
+        narr.state = 'busy'; b.disabled = true; paintStatus();
+        let res;
+        try { res = await CS.narrator.test(); } catch (err) { res = { ok: false, message: 'Test failed' }; }
+        narr.state = res && res.ok ? 'ok' : 'err';
+        narr.msg = (res && res.message) || 'Test failed';
+        b.disabled = false;
+        if (reg.settings === rec) paintStatus();
+      },
+    });
+    const forgetBtn = button('Forget key', {
+      onClick: () => {
+        if (CS.narrator) CS.narrator.forgetKey();
+        key.value = ''; key.type = 'password';
+        showBtn.setAttribute('aria-pressed', 'false');
+        key.placeholder = 'Paste an Anthropic API key';
+        narr.state = ''; narr.msg = '';
+        paintStatus();
+      },
+    });
+    const keyActions = h('div', 'btn-row btn-row-start');
+    add(keyActions, testBtn, forgetBtn);
+
+    const modelRow = h('div', 'set-row');
+    const model = seg('model', 'Narrator model', [['sonnet', 'Sonnet — fast and cheap'], ['opus', 'Opus — premium roast']],
+      st.narratorModel || 'sonnet', v => { setSetting('narratorModel', v); narr.state = ''; narr.msg = ''; paintStatus(); });
+    add(modelRow, h('span', 'set-name', 'Model'), model);
+
+    const statusRow = h('div', 'set-row');
+    add(statusRow, h('span', 'set-name', 'Status'), status);
+    paintStatus();
+
+    add(secCfo, add(h('div', 'set-row set-row-stack'), keyLabel, keyRow), keyActions, modelRow, statusRow,
+      h('p', 'note', 'Your key stays in this tab\'s memory and is sent only to api.anthropic.com. It is never saved. Use a key with a small spend limit.'),
+      h('p', 'note', 'Offline lines are used whenever Claude can\'t answer within 4 seconds.'));
+
+    const actions = h('div', 'btn-row');
+    add(actions, button('Close', { primary: true, key: 'Esc', onClick: () => hide('settings') }));
+    add(card, title, secSound, secMotion, secCfo, actions);
+    body.append(card);
+
+    // M toggles sound in main even while this panel is open; keep the switch honest.
+    const onKey = e => {
+      if ((e.key === 'm' || e.key === 'M') && !(e.target && e.target.matches && e.target.matches('input, textarea'))) setTimeout(syncSound, 0);
+    };
+    window.addEventListener('keydown', onKey);
+    rec.offs.push(() => window.removeEventListener('keydown', onKey));
+  };
+
+  /* ---------------- HOW TO PLAY ---------------- */
+  builders.howto = function (body, d, rec) {
+    const card = h('div', 'card scr-card howto-card');
+    const tid = id('t');
+    dialog(rec, tid);
+    const title = h('h2', 'panel-title', 'How to play');
+    title.id = tid;
+    const list = h('ol', 'howto-list');
+    (CS.content.howTo || []).forEach(line => {
+      const li = h('li', 'howto-item');
+      const g = h('span', 'howto-glyph mono', line.glyph);
+      g.setAttribute('aria-hidden', 'true');
+      add(li, g, h('span', 'howto-text', line.text));
+      list.append(li);
+    });
+    const gid = id('gl');
+    const toggle = h('button', 'btn', 'Glossary');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-controls', gid);
+    const gloss = h('dl', 'glossary');
+    gloss.id = gid;
+    gloss.hidden = true;
+    (CS.content.glossary || []).forEach(g => add(gloss, h('dt', null, g.term), h('dd', null, g.def)));
+    toggle.addEventListener('click', () => {
+      const open = gloss.hidden;
+      gloss.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open));
+      emit('ui:toggle');
+    });
+    const actions = h('div', 'btn-row');
+    add(actions, button('Close', { primary: true, key: 'Esc', onClick: () => hide('howto') }));
+    add(card, title, list, toggle, gloss, actions);
+    body.append(card);
+  };
+
+  /* ---------------- SMALL SCREEN / CRASH ---------------- */
+  builders.smallscreen = function (body, d, rec) {
+    const card = h('div', 'card scr-card small-card');
+    const tid = id('t');
+    dialog(rec, tid);
+    const msg = h('h2', 'panel-title', 'Best on a desktop screen 1366 px or wider');
+    msg.id = tid;
+    const link = h('button', 'btn-link', 'Play anyway');
+    link.type = 'button';
+    link.addEventListener('click', () => { emit('ui:click'); hide('smallscreen'); });
+    add(card, msg, h('p', 'caption', 'The board needs room to breathe. Everything still works at this size.'), link);
+    body.append(card);
+  };
+
+  builders.crash = function (body, d, rec) {
+    rec.el.setAttribute('role', 'alertdialog');
+    rec.el.setAttribute('aria-modal', 'true');
+    const card = h('div', 'card scr-card crash-card');
+    const title = h('h2', 'panel-title', 'Something broke (not your budget).');
+    const pre = h('pre', 'crash-msg mono', String((d && d.message) || 'Unknown error'));
+    const btn = h('button', 'btn btn-primary', 'Reload');
+    btn.type = 'button';
+    btn.addEventListener('click', () => location.reload());
+    add(card, title, pre, btn);
+    body.append(card);
+  };
+
+  /* ---------------- INVOICE (the signature moment) ---------------- */
+  function zigzag(n, depth) {
+    const pts = ['0 0', '100% 0'];
+    for (let i = n; i >= 0; i--) pts.push((i / n * 100).toFixed(3) + '% ' + (i % 2 === 0 ? '100%' : 'calc(100% - ' + depth + 'px)'));
+    return 'polygon(' + pts.join(', ') + ')';
+  }
+
+  function momText(p) {
+    return (p >= 0 ? '+' : '−') + Math.abs(p).toFixed(1) + '%';
+  }
+
+  builders.invoice = function (body, L, rec) {
+    dialog(rec, null);
+    rec.el.setAttribute('aria-label', 'Invoice');
+    const inv = rec.inv = { steps: [], started: false, finished: false };
+
+    const wrap = h('div', 'rc-wrap');
+    const paper = h('article', 'rc-paper');
+    paper.setAttribute('aria-label', 'Invoice for ' + (L.monthFull || L.month) + ' ' + (L.year || ''));
+    paper.style.clipPath = zigzag(40, 7);
+    const slot = h('div', 'rc-slot');
+    slot.setAttribute('aria-hidden', 'true');
+
+    const row = (cls, ...cells) => {
+      const r = h('div', 'rc-row rc-line' + (cls ? ' ' + cls : ''));
+      cells.forEach(c => r.append(c));
+      return r;
+    };
+    const cell = (text, cls) => h('span', cls || null, text);
+    const sep = () => h('div', 'rc-sep rc-line');
+    const step = (...els) => { inv.steps.push(els); els.forEach(e => paper.append(e)); };
+
+    step(row('rc-center rc-bold', cell(L.account || CS.CONFIG.account)));
+    step(row(null, cell('BILLING PERIOD'), cell((L.month || '') + ' ' + (L.year || ''))));
+    let first = true;
+    (L.lines || []).forEach(ln => {
+      const r = row('rc-svc', cell(ln.glyph + ' ' + String(ln.label).toUpperCase(), 'rc-lbl'),
+        cell(plural(ln.units, 'unit', 'units'), 'rc-u'), cell(usd(ln.usd), 'rc-v'));
+      step.apply(null, first ? [sep(), r] : [r]);
+      first = false;
+    });
+    step(row('rc-base', cell('PLATFORM BASELINE'), cell(usd(L.baselineUSD))));
+    step(sep(), row('rc-waste', cell('WASTE (' + plural(L.wasteUnits || 0, 'unit', 'units') + ')'), cell(usd(L.wasteUSD || 0))));
+    step(row('rc-save', cell('SAVINGS CAPTURED'), cell(usd(-Math.abs(L.savingsUSD || 0)))));
+    step(row('rc-net', cell('NET'), cell(usd(L.netUSD))));
+    step(row(null, cell('BUDGET'), cell(usd(L.budgetUSD))));
+    if (L.momPct != null && L.prevMonth) {
+      step(row(L.momPct > 0 ? 'rc-up' : 'rc-down', cell('vs ' + L.prevMonth), cell(momText(L.momPct))));
+    }
+    const verdict = h('p', 'rc-verdict rc-line', (L.verdict && L.verdict.text) || '');
+    step(sep(), verdict);
+
+    const zone = h('div', 'rc-stampzone');
+    const over = L.stamp === 'OVER BUDGET' || (L.stamp == null && L.netUSD > L.budgetUSD);
+    const stamp = h('div', 'rc-stamp ' + (over ? 'is-over' : 'is-paid'), L.stamp || (over ? 'OVER BUDGET' : 'PAID'));
+    zone.append(stamp);
+    paper.append(zone);
+    Object.assign(inv, { wrap, paper, stamp, slot });
+
+    wrap.append(paper);
+
+    const cfo = rec.cfo = cfoBlock();
+    cfo.el.classList.add('rc-cfo');
+
+    const side = h('div', 'rc-side');
+    const cont = button('Continue', { primary: true, key: 'Enter', action: 'continue' });
+    add(side, cont, h('p', 'caption rc-hint', 'Press Enter to continue'));
+
+    add(body, wrap, slot, cfo.el, side);
+
+    rec.mounted = () => {
+      // The slot sits on the bottom edge of the board frame; the paper rises out of it.
+      const frame = document.getElementById('frame');
+      const r = frame ? frame.getBoundingClientRect() : null;
+      const b = r && r.height ? Math.max(12, window.innerHeight - r.bottom) : 24;
+      body.style.setProperty('--slot-b', Math.round(b) + 'px');
+      body.style.setProperty('--rc-h', paper.offsetHeight + 'px');
+    };
+  };
+
+  function printInvoice(ledger, onDone) {
+    const rec = reg.invoice;
+    if (!rec || !rec.inv || rec.inv.started) return;
+    const inv = rec.inv;
+    inv.started = true;
+    if (rec.mounted) rec.mounted();           // re-measure: the frame may have been resized since show()
+    const finish = () => { inv.finished = true; if (typeof onDone === 'function') onDone(); };
+    const on = els => els.forEach(e => e.classList.add('on'));
+
+    if (rm()) {
+      inv.paper.classList.add('instant');
+      inv.steps.forEach(on);
+      inv.stamp.classList.add('static');
+      play('cashRegister');
+      later(rec, finish, 200);
+      return;
+    }
+
+    inv.paper.classList.add('rise');
+    let i = 0;
+    const tick = () => {
+      if (i < inv.steps.length) {
+        on(inv.steps[i++]);
+        play('printTick');
+        later(rec, tick, CS.CONFIG.fx.receiptLineMs || 90);
+      } else {
+        inv.stamp.classList.add('slam');
+        play('cashRegister');
+        later(rec, finish, 200);
+      }
+    };
+    later(rec, tick, 500);                   // the rise takes 500 ms
+  }
+
+  /* ---------------- shared end-screen panels ---------------- */
+  function drawDonut(canvas, donut, total) {
+    const size = 160, dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = size * dpr; canvas.height = size * dpr;
+    canvas.style.width = size + 'px'; canvas.style.height = size + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    const cx = size / 2, cy = size / 2, r = 63, lw = 26;
+    ctx.lineWidth = lw;
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = CS.util.cssVar('--bg-3');
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+    if (!total) return;
+    const live = donut.filter(s => s.count > 0);
+    const gap = live.length > 1 ? 0.035 : 0;
+    let a = -Math.PI / 2;
+    live.forEach(s => {
+      const span = s.count / total * Math.PI * 2;
+      ctx.strokeStyle = CS.util.svc(s.service).color;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, a + gap / 2, a + span - gap / 2);
+      ctx.stroke();
+      a += span;
+    });
+  }
+
+  function donutPanel(d) {
+    const donut = d.donut || [];
+    const total = donut.reduce((t, s) => t + s.count, 0) || d.bodyLength || 0;
+    const panel = h('div', 'panel donut-panel');
+    panel.append(h('h3', 'label', 'Body by service'));
+    const wrap = h('div', 'donut');
+    const canvas = h('canvas');
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', 'Body by service: ' + donut.map(s => s.label + ' ' + s.pct + '%').join(', '));
+    const center = h('div', 'donut-center');
+    add(center, h('b', 'mono', String(total)), h('span', null, total === 1 ? 'segment' : 'segments'));
+    add(wrap, canvas, center);
+    drawDonut(canvas, donut, total);
+    const row = h('div', 'donut-row');
+    const legend = h('ul', 'svc-list donut-legend');
+    donut.forEach(s => {
+      const li = h('li', 'svc-item');
+      const g = h('span', 'svc-glyph mono', s.glyph);
+      g.style.color = CS.util.svc(s.service).color;
+      g.setAttribute('aria-hidden', 'true');
+      add(li, g, h('span', 'svc-name', s.label), h('span', 'svc-pct mono', s.pct + '%'));
+      legend.append(li);
+    });
+    add(row, wrap, legend);
+    panel.append(row);
+    return panel;
+  }
+
+  function effPanel(d) {
+    const A = d.agents || {};
+    const panel = h('div', 'panel eff-panel');
+    panel.append(h('h3', 'label', 'Agent efficiency'));
+    const vals = ['sonnet', 'opus'].map(m => (A[m] && A[m].pointsPerToken) || 0);
+    const max = Math.max.apply(null, vals.concat([0.0001]));
+    [['sonnet', 'Sonnet'], ['opus', 'Opus']].forEach(([m, name]) => {
+      const a = A[m] || { launches: 0, tokensSpent: 0, savingsUSD: 0, pointsPerToken: null };
+      const none = !a.launches || a.pointsPerToken == null;
+      const row = h('div', 'eff-row eff-' + m);
+      const head = h('div', 'eff-head');
+      add(head, h('span', 'eff-name', name + ' Agents'),
+        h('span', 'eff-val mono', none ? '—' : a.pointsPerToken.toFixed(1)),
+        h('span', 'eff-unit', none ? '' : 'pts per Token'));
+      const track = h('div', 'eff-track');
+      track.setAttribute('aria-hidden', 'true');
+      const fill = h('i', 'eff-fill');
+      fill.style.width = none ? '0%' : Math.max(2, a.pointsPerToken / max * 100).toFixed(1) + '%';
+      track.append(fill);
+      const meta = h('div', 'eff-meta');
+      if (!a.launches) meta.textContent = 'No ' + name + ' Agents launched.';
+      else meta.textContent = plural(a.launches, 'launch', 'launches') + ' · ' + a.tokensSpent + ' Tokens · ' + usd(a.savingsUSD) + ' Savings';
+      add(row, head, track, meta);
+      panel.append(row);
+    });
+    if (d.efficiencySentence) panel.append(h('p', 'eff-ribbon', d.efficiencySentence));
+    return panel;
+  }
+
+  function renderLb(area, entries, rank) {
+    const old = area.querySelector('.lb-table');
+    const wrap = h('div', 'lb-table');
+    const t = h('table', 'lb');
+    const cap = h('caption', 'sr-only', 'Top 5 by Savings');
+    const head = h('tr');
+    ['#', 'Initials', 'Savings', 'Month', 'Grade'].forEach(c => { const th = h('th', null, c); th.scope = 'col'; head.append(th); });
+    const thead = h('thead'); thead.append(head);
+    const tb = h('tbody');
+    const list = Array.isArray(entries) ? entries : [];
+    const rows = Math.max(5, list.length);
+    for (let i = 0; i < rows; i++) {
+      const e = list[i];
+      const tr = h('tr', e ? '' : 'is-empty');
+      if (e && rank === i + 1) { tr.classList.add('hl'); tr.setAttribute('aria-current', 'true'); }
+      add(tr, h('td', 'mono', String(i + 1)), h('td', 'mono lb-ini', e ? e.initials : '—'),
+        h('td', 'mono lb-sav', e ? usd(e.savings) : '—'), h('td', 'mono', e ? (e.month || '—') : '—'),
+        h('td', 'mono', e ? (e.grade || '—') : '—'));
+      tb.append(tr);
+    }
+    add(t, cap, thead, tb);
+    wrap.append(t);
+    if (old) old.replaceWith(wrap); else area.append(wrap);
+  }
+
+  function lbPanel(rec, d) {
+    const area = h('div', 'panel lb-panel');
+    area.append(h('h3', 'label', 'Leaderboard'));
+    area.append(h('div', 'lb-slot'));
+    renderLb(area, d.leaderboard, null);
+    rec.lb = area;
+    return area;
+  }
+
+  function updateLeaderboard(entries, rank) {
+    const rec = topRec(END_SCREENS);
+    if (!rec || !rec.lb) return;
+    renderLb(rec.lb, entries, rank == null ? null : rank);
+  }
+
+  function initialsEntry(onDone) {
+    const rec = topRec(END_SCREENS);
+    if (!rec || !rec.lb) return;
+    const slot = rec.lb.querySelector('.lb-slot');
+    slot.replaceChildren();
+    const inputId = id('ini');
+    const wrap = h('div', 'lb-entry');
+    const label = h('label', 'lb-entry-label', 'New high score. Initials:');
+    label.htmlFor = inputId;
+    const input = h('input', 'lb-input mono');
+    input.id = inputId; input.type = 'text'; input.maxLength = 3; input.autocomplete = 'off'; input.spellcheck = false;
+    input.setAttribute('autocapitalize', 'characters');
+    input.setAttribute('aria-describedby', inputId + '-h');
+    const hint = h('p', 'caption', '↑ ↓ letter · → add · Enter');
+    hint.id = inputId + '-h';
+    add(wrap, label, hint, input);
+    slot.append(wrap);
+
+    const clean = () => { const v = input.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3); if (v !== input.value) input.value = v; };
+    const cycle = (dir) => {
+      clean();
+      let v = input.value;
+      if (!v) { input.value = dir > 0 ? 'A' : 'Z'; input.setSelectionRange(0, 1); return; }
+      const caret = input.selectionStart == null ? v.length : input.selectionStart;
+      const idx = Math.min(caret >= v.length ? v.length - 1 : caret, v.length - 1);
+      const code = (v.charCodeAt(idx) - 65 + dir + 26) % 26;
+      input.value = v.slice(0, idx) + String.fromCharCode(65 + code) + v.slice(idx + 1);
+      input.setSelectionRange(idx, idx + 1);
+    };
+    let done = false;
+    input.addEventListener('input', clean);
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault(); e.stopPropagation();
+        if (done) return;
+        done = true;
+        clean();
+        const v = input.value;
+        slot.replaceChildren();
+        if (typeof onDone === 'function') onDone(v);
+        const btn = rec.el.querySelector('[data-autofocus], .btn');
+        if (reg[rec.name] === rec && btn) btn.focus({ preventScroll: true });
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault(); e.stopPropagation();
+        cycle(e.key === 'ArrowUp' ? 1 : -1);
+      } else if (e.key === 'ArrowRight' && input.value.length < 3 && input.selectionEnd === input.value.length && input.value.length > 0) {
+        e.preventDefault();
+        input.value += 'A';
+        input.setSelectionRange(input.value.length - 1, input.value.length);
+      }
+    });
+    input.focus({ preventScroll: true });
+  }
+
+  function statTile(label, value) {
+    const t = h('div', 'tile');
+    add(t, h('span', 'tile-val mono', value), h('span', 'tile-label', label));
+    return t;
+  }
+
+  function footerSeed(seed) {
+    return h('p', 'end-foot mono', 'seed ' + seed + ' · press C to copy');
+  }
+
+  /* ---------------- GAME OVER ---------------- */
+  builders.gameover = function (body, d, rec) {
+    const card = h('div', 'card scr-card end-card over-card');
+    const tid = id('t');
+    dialog(rec, tid);
+    const reason = d.reason || 'BUDGET BREACHED';
+    const banner = h('h2', 'banner ' + (reason === 'AUDIT FAILED' ? 'is-audit' : 'is-breach'), reason);
+    banner.id = tid;
+    const tiles = h('div', 'tiles');
+    add(tiles, statTile('Savings', usd(d.savingsUSD || 0)), statTile('Month reached', d.month || '—'),
+      statTile('Peak Forecast', Math.round(d.peakForecast || 0) + '%'), statTile('WASTE share', Math.round(d.wastePct || 0) + '%'));
+    const cols = h('div', 'cols');
+    cols.classList.add('cols-over');
+    add(cols, donutPanel(d), effPanel(d));
+    rec.cfo = cfoBlock();
+    const cols2 = h('div', 'cols cols-cfo');
+    add(cols2, rec.cfo.el, lbPanel(rec, d));
+    const actions = h('div', 'btn-row');
+    add(actions,
+      button('Play again', { primary: true, key: 'Enter', action: 'playAgain', autofocus: true }),
+      button('Download report', { key: 'D', action: 'download' }),
+      button('Settings', { key: 'S', action: 'settings' }),
+      button('Title', { key: 'Q', action: 'title' }));
+    add(card, banner, h('p', 'reason', d.reasonLine || ''), tiles, cols, cols2, actions, footerSeed(d.seed));
+    body.append(card);
+  };
+
+  /* ---------------- VICTORY ---------------- */
+  function startConfetti(canvas, rec) {
+    const ctx = canvas.getContext('2d');
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const W = window.innerWidth, H = window.innerHeight;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    ctx.scale(dpr, dpr);
+    const colors = CS.CONFIG.serviceOrder.map(s => CS.util.svc(s).color);
+    const reduced = rm();
+    const n = Math.round(CS.CONFIG.fx.particles.victory * (reduced ? CS.CONFIG.fx.reducedParticleScale : 1));
+    const parts = [];
+    for (let i = 0; i < n; i++) {
+      parts.push({
+        t0: reduced ? 0 : Math.random() * 1500,
+        x: W / 2 + (Math.random() - 0.5) * W * 0.9, y: -12,
+        vx: (Math.random() - 0.5) * 220, vy: 80 + Math.random() * 220,
+        rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 9,
+        w: 6 + Math.random() * 6, hgt: 4 + Math.random() * 5, color: colors[i % colors.length],
+      });
+    }
+    const piece = (p, x, y, rot) => {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+      ctx.fillStyle = p.color; ctx.fillRect(-p.w / 2, -p.hgt / 2, p.w, p.hgt);
+      ctx.restore();
+    };
+    if (reduced) {
+      // Static spray: pieces frozen mid-fall, clustered above the card and down both margins. No animation.
+      parts.forEach((p, i) => {
+        const u = (i * 0.618034) % 1, v = (i * 0.381966 + 0.13) % 1;
+        const side = i % 3 === 0;
+        const x = side ? (i % 2 ? u * W * 0.16 : W - u * W * 0.16) : u * W;
+        const y = side ? 20 + v * (H - 60) : 8 + v * v * H * 0.22;
+        piece(p, x, y, p.rot);
+      });
+      return;
+    }
+    const DURATION = 3000, FADE = 500;
+    let raf = 0, start = 0;
+    const frame = now => {
+      if (reg[rec.name] !== rec) return;
+      if (!start) start = now;
+      const t = now - start;
+      ctx.clearRect(0, 0, W, H);
+      if (t >= DURATION) { raf = 0; return; }
+      ctx.globalAlpha = t > DURATION - FADE ? (DURATION - t) / FADE : 1;
+      parts.forEach(p => {
+        const s = (t - p.t0) / 1000;
+        if (s < 0) return;
+        piece(p, p.x + p.vx * s, p.y + p.vy * s + 260 * s * s * 0.5, p.rot + p.vr * s);
+      });
+      ctx.globalAlpha = 1;
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    rec.offs.push(() => { if (raf) cancelAnimationFrame(raf); raf = 0; });
+  }
+
+  function barChart(d) {
+    const ledgers = d.ledgers || [];
+    const W = 440, H = 150, padL = 4, top = 22, base = 122;
+    const budget = (ledgers[0] && ledgers[0].budgetUSD) || CS.CONFIG.economy.budgetUSD;
+    const max = Math.max(budget * 1.2, Math.max.apply(null, ledgers.map(l => l.netUSD).concat([0])));
+    const y = v => base - (v / max) * (base - top);
+    const slotW = (W - padL * 2) / 12, barW = slotW * 0.62;
+    const svg = sv('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H, class: 'bars', role: 'img' });
+    svg.setAttribute('aria-label', 'Net spend per month against the ' + usd(budget) + ' budget');
+    svg.append(sv('line', { x1: padL, x2: W - padL, y1: base + 0.5, y2: base + 0.5, class: 'bars-axis' }));
+    for (let i = 0; i < 12; i++) {
+      const l = ledgers[i];
+      const cx = padL + slotW * i + slotW / 2;
+      const name = l ? l.month : CS.CONFIG.months[i].name;
+      if (l) {
+        const top2 = y(Math.max(0, l.netUSD));
+        const r = sv('rect', { x: (cx - barW / 2).toFixed(1), y: top2.toFixed(1), width: barW.toFixed(1), height: Math.max(1, base - top2).toFixed(1), rx: 2,
+          class: l.netUSD <= l.budgetUSD ? 'bar-ok' : 'bar-over' });
+        r.append(sv('title', {}));
+        r.firstChild.textContent = name + ': ' + usd(l.netUSD) + ' of ' + usd(l.budgetUSD);
+        svg.append(r);
+      }
+      const tx = sv('text', { x: cx.toFixed(1), y: H - 6, 'text-anchor': 'middle', class: 'bars-label' });
+      tx.textContent = name;
+      svg.append(tx);
+    }
+    const by = y(budget);
+    svg.append(sv('line', { x1: padL, x2: W - padL, y1: by.toFixed(1), y2: by.toFixed(1), class: 'bars-budget' }));
+    const bl = sv('text', { x: W - padL, y: (by - 5).toFixed(1), 'text-anchor': 'end', class: 'bars-label' });
+    bl.textContent = 'Budget ' + usd(budget);
+    svg.append(bl);
+    return svg;
+  }
+
+  builders.victory = function (body, d, rec) {
+    const confetti = h('canvas', 'confetti');
+    confetti.setAttribute('aria-hidden', 'true');
+    rec.confetti = confetti;
+    rec.beforeMount = sec => sec.insertBefore(confetti, sec.querySelector('.scr-body'));
+    rec.mounted = () => startConfetti(confetti, rec);
+
+    const card = h('div', 'card scr-card end-card win-card');
+    const tid = id('t');
+    dialog(rec, tid);
+    const head = h('div', 'win-head');
+    const titles = h('div', 'win-titles');
+    const title = h('h2', 'banner is-win', 'ANNUAL REVIEW');
+    title.id = tid;
+    add(titles, title, h('p', 'reason', d.reasonLine || 'Twelve months under the ceiling.'));
+    add(head, titles);
+    if (d.grade) {
+      const g = h('div', 'grade-stamp grade-' + d.grade, d.grade);
+      g.setAttribute('role', 'img');
+      g.setAttribute('aria-label', 'Grade ' + d.grade);
+      if (rm()) g.classList.add('static');
+      head.append(g);
+    }
+    const A = d.annual;
+    const tiles = h('div', 'tiles tiles-5');
+    add(tiles,
+      statTile('Annual spend', A ? usd(A.spendUSD) : '—'),
+      statTile('Savings', usd(A ? A.savingsUSD : (d.savingsUSD || 0))),
+      statTile('WASTE share', (A ? A.wastePct : Math.round(d.wastePct || 0)) + '%'),
+      statTile('Best month', A ? A.best.month + ' ' + usd(A.best.netUSD) : '—'),
+      statTile('Worst month', A ? A.worst.month + ' ' + usd(A.worst.netUSD) : '—'));
+    const chart = h('div', 'panel bars-panel');
+    add(chart, h('h3', 'label', 'Net spend by month'), barChart(d));
+    const cols = h('div', 'cols cols-win');
+    add(cols, chart, effPanel(d));
+    rec.cfo = cfoBlock();
+    const cols2 = h('div', 'cols cols-cfo');
+    add(cols2, rec.cfo.el, lbPanel(rec, d));
+    const actions = h('div', 'btn-row');
+    add(actions,
+      button('Download report', { key: 'D', action: 'download' }),
+      button('Play again', { primary: true, key: 'Enter', action: 'playAgain', autofocus: true }),
+      button('Title', { key: 'Q', action: 'title' }));
+    add(card, head, tiles, cols, cols2, actions, footerSeed(d.seed));
+    body.append(card);
+  };
+
+  CS.screens = {
+    show, hide, isOpen,
+    invoice: { print: printInvoice },
+    setCfoLine, initialsEntry, updateLeaderboard,
+  };
+})();
+
+</script>
+<script>
+/* fixtures.js */
+/* Fixtures + stubs for the S3 harness. Exposes window.H (helpers) and window.FX (data). */
+(function () {
+  'use strict';
+  const CS = window.CS;
+  const C = CS.CONFIG;
+  CS.state.current = CS.state.create(48213);
+  window.__events = [];
+  window.__audio = [];
+  window.__settings = [];
+  ['ui:click', 'ui:toggle', 'ui:action'].forEach(ev => CS.bus.on(ev, p => window.__events.push(ev + (p ? ':' + p.action : ''))));
+
+  CS.audio = { play: n => window.__audio.push(n) };
+  CS.main = { setSetting(k, v) { window.__settings.push([k, v]); CS.state.current.settings[k] = v; } };
+  let key = null;
+  CS.narrator = {
+    setKey(k) { key = (k || '').trim() || null; }, hasKey: () => !!key, forgetKey() { key = null; },
+    setModel() {}, getModel: () => 'sonnet',
+    test: () => new Promise(r => setTimeout(() => r(window.__testOk === false ? { ok: false, message: 'Invalid API key' } : { ok: true, message: 'Connected' }), 120)),
+  };
+
+  // Place #frame like renderBoard would (letterboxed, centred in #stage).
+  function placeFrame() {
+    const st = document.getElementById('stage'), f = document.getElementById('frame');
+    const w = Math.min(st.clientWidth - 16, 1100), hgt = Math.min(st.clientHeight - 16, 700);
+    f.style.left = Math.round((st.clientWidth - w) / 2) + 'px'; f.style.top = Math.round((st.clientHeight - hgt) / 2) + 'px';
+    f.style.width = w + 'px'; f.style.height = hgt + 'px';
+  }
+  window.addEventListener('resize', placeFrame);
+
+  const order = C.serviceOrder;
+  function ledger(i, net) {
+    const units = [14, 6, 4, 7, 3];
+    const lines = order.map((s, k) => ({ service: s, label: C.services[s].label, glyph: C.services[s].glyph, units: units[k], usd: units[k] * C.services[s].unitUSD }));
+    const budget = 75000;
+    return {
+      month: C.months[i].name, monthIndex: i, monthFull: C.months[i].full, year: 2026, account: C.account, lines,
+      baselineUSD: 18000, wasteUnits: 9, wasteUSD: 9400, savingsUSD: 10200, netUSD: net, budgetUSD: budget, ratio: net / budget,
+      momPct: i === 0 ? null : 6.2, prevMonth: i === 0 ? null : C.months[i - 1].name,
+      verdict: net > budget ? { tier: 'bad', text: 'Over budget. Please explain line 4.' } : { tier: 'fair', text: 'Within budget, barely. The forecast is watching.' },
+      stamp: net <= budget ? 'PAID' : 'OVER BUDGET',
+    };
+  }
+  const donut = order.map((s, k) => { const c = [8, 4, 3, 2, 1][k]; return { service: s, label: C.services[s].label, glyph: C.services[s].glyph, count: c, pct: Math.round(c / 18 * 100) }; });
+  const lb = [
+    { initials: 'ACE', savings: 52000, month: 'DEC', grade: 'A', dateISO: '', seed: 1 },
+    { initials: 'BOB', savings: 31000, month: 'OCT', grade: null, dateISO: '', seed: 2 },
+    { initials: 'CYD', savings: 12400, month: 'APR', grade: null, dateISO: '', seed: 3 },
+  ];
+  const eff = { sonnet: { launches: 3, tokensSpent: 90, savingsPts: 370, savingsUSD: 3700, pointsPerToken: 4.1 },
+                opus: { launches: 1, tokensSpent: 100, savingsPts: 960, savingsUSD: 9600, pointsPerToken: 9.6 } };
+  const ledgers12 = C.months.map((m, i) => ledger(i, [41000, 52000, 60500, 40650, 70000, 77000, 66000, 58000, 80000, 62000, 55000, 49000][i]));
+  window.FX = {
+    ledger: ledger(3, 40650), ledgerOver: ledger(4, 82000), ledgerFirst: ledger(0, 41000),
+    legend: { length: 18, optimizedPct: 78, wastePct: 22, services: donut },
+    gameover: { victory: false, seed: 48213, reason: 'BUDGET BREACHED', reasonLine: 'Forecast 91%. The ceiling found you.', points: 1234, savingsUSD: 12340,
+      monthIndex: 3, month: 'APR', monthsCompleted: 3, forecast: 91, peakForecast: 91, wastePct: 22, bodyLength: 18, donut, agents: eff,
+      efficiencySentence: 'Opus cost 3.3× more Tokens per launch and returned 2.3× the Savings per Token.', grade: null, ledgers: ledgers12.slice(0, 3), annual: null,
+      leaderboard: lb, qualifies: true },
+    victory: { victory: true, seed: 48213, reason: null, reasonLine: 'Twelve months under the ceiling.', points: 5200, savingsUSD: 52000, monthIndex: 11, month: 'DEC',
+      monthsCompleted: 12, forecast: 40, peakForecast: 70, wastePct: 8, bodyLength: 40, donut, agents: eff,
+      efficiencySentence: 'Opus cost 3.3× more Tokens per launch and returned 2.3× the Savings per Token.', grade: 'S', ledgers: ledgers12,
+      annual: { spendUSD: 712150, savingsUSD: 52000, wastePct: 8, best: { month: 'APR', netUSD: 40650 }, worst: { month: 'SEP', netUSD: 80000 } },
+      leaderboard: lb, qualifies: true },
+  };
+  FX.audit = Object.assign({}, FX.gameover, { reason: 'AUDIT FAILED', reasonLine: 'Consumed by NAT Gateway charges.', agents: { sonnet: { launches: 0, tokensSpent: 0, savingsPts: 0, savingsUSD: 0, pointsPerToken: null }, opus: eff.opus } });
+
+  window.H = {
+    placeFrame,
+    open(name, data) {
+      const d = data !== undefined ? data : ({ start: { seed: 48213, version: C.version, firstVisit: true }, pause: FX.legend, invoice: FX.ledger,
+        gameover: FX.gameover, victory: FX.victory, crash: { message: 'TypeError: x is undefined\n  at foo (bar.js:1:2)' } })[name];
+      CS.screens.show(name, d);
+    },
+  };
+  placeFrame();
+})();
+// Scene mode for headless screenshots: harness.html#invoice | #gameover | #victory | #settings | #howto | #pause | #start | #crash | #small
+// Append ,rm for reduced motion and ,initials for the initials entry.
+(function () {
+  const parts = location.hash.replace('#', '').split(',').filter(Boolean);
+  if (!parts.length) return;
+  const CS = window.CS, name = parts[0];
+  if (parts.includes('rm')) CS.state.current.settings.motion = 'reduced';
+  const go = () => {
+    if (name === 'small') CS.screens.show('smallscreen');
+    else if (name === 'settings') { H.open('start'); CS.screens.show('settings'); }
+    else if (name === 'howto') { H.open('start'); CS.screens.show('howto'); if (parts.includes('gloss')) document.querySelector('[aria-controls]').click(); }
+    else if (name === 'audit') CS.screens.show('gameover', FX.audit);
+    else H.open(name);
+    if (name === 'invoice') CS.screens.invoice.print(FX.ledger, () => { window.__printed = true; });
+    if (['gameover', 'victory', 'audit'].includes(name)) {
+      CS.screens.setCfoLine('Forecast at 91%. Finance has stopped calling it a forecast.', 'offline');
+      if (parts.includes('initials')) CS.screens.initialsEntry(v => { window.__initials = v; });
+    }
+  };
+  go();
+})();
+
+</script>
+</body>
+</html>

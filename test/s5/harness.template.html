@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S5 harness</title>
+<!-- TEMPLATE for harness.html. Run `node test/s5/build-harness.js` to inline src/styles/00-tokens.css and src/js/00,01,02,03,05,15,17 into it.
+     Open harness.html plain for share card / input / rng checks (works from file://); serve it (node test/s5/serve.js) and add ?debug=1
+     to also exercise the debug overlay and hotkeys. -->
+<!-- @CSS -->
+<style>
+  html, body { margin: 0; background: var(--bg-0); color: var(--text-1); font: 14px/1.5 var(--font-ui); }
+  main { max-width: 1240px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font: 700 28px var(--font-display); letter-spacing: -0.02em; margin: 0 0 4px; }
+  h2 { font: 600 12px var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-2); margin: 32px 0 8px; }
+  p { color: var(--text-2); margin: 4px 0; }
+  a { color: var(--sonnet); }
+  #summary { font: 700 16px var(--font-mono); margin: 12px 0; padding: 8px 12px; border: 1px solid var(--hair); border-radius: var(--r-card); background: var(--bg-2); }
+  #summary.pass { color: var(--ok); } #summary.fail { color: var(--danger); }
+  ul#checks { list-style: none; margin: 0; padding: 0; font: 13px/1.6 var(--font-mono); columns: 2 480px; }
+  ul#checks li.ok::before { content: "PASS "; color: var(--ok); } ul#checks li.bad::before { content: "FAIL "; color: var(--danger); }
+  ul#checks li.bad { color: var(--danger); }
+  .card { margin: 0 0 24px; }
+  .card canvas { display: block; width: 100%; max-width: 1200px; height: auto; border: 1px solid var(--hair); border-radius: var(--r-card); }
+  .card figcaption { color: var(--text-2); margin: 6px 0; }
+  button { font: 14px var(--font-ui); color: var(--text-1); background: var(--bg-3); border: 1px solid var(--hair); border-radius: var(--r-chip); padding: 6px 12px; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--sonnet); outline-offset: 2px; }
+  input { font: 14px var(--font-ui); color: var(--text-1); background: var(--bg-3); border: 1px solid var(--hair); border-radius: var(--r-chip); padding: 6px 8px; }
+  #log { height: 180px; overflow: auto; margin: 8px 0; padding: 8px 12px; background: var(--bg-2); border: 1px solid var(--hair); border-radius: var(--r-card); font: 13px/1.5 var(--font-mono); white-space: pre-wrap; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>S5 harness: rng, input, share card, debug</h1>
+  <p>Seed <code id="seedShown"></code>. Press keys anywhere on this page: actions and directions are logged below. Debug overlay: <a href="?debug=1">?debug=1</a> (hotkeys <code>] [ B T F Shift+F G K</code>).</p>
+  <div id="summary">running…</div>
+  <ul id="checks"></ul>
+
+  <h2>Share card, victory fixture (grade A, stats.annual present)</h2>
+  <figure class="card" id="cardVictory"><figcaption>1200×630</figcaption></figure>
+  <h2>Share card, game over fixture (no grade, annual null, 4 ledgers, Opus never launched)</h2>
+  <figure class="card" id="cardOver"><figcaption>1200×630</figcaption></figure>
+  <h2>Share card, empty fixture (no data at all)</h2>
+  <figure class="card" id="cardBare"><figcaption>1200×630</figcaption></figure>
+
+  <h2>Input and download</h2>
+  <div class="row">
+    <button id="btnDownload" type="button">Download victory card (PNG)</button>
+    <button id="btnPop" type="button">popDirection('right')</button>
+    <button id="btnLatest" type="button">takeLatest('right')</button>
+    <button id="btnClear" type="button">clear()</button>
+    <input id="probeInput" type="text" placeholder="typing here must not trigger actions" aria-label="probe input" size="40">
+  </div>
+  <div id="log" aria-live="polite"></div>
+</main>
+
+<!-- @JS -->
+<script>
+(function () {
+  'use strict';
+  const checksEl = document.getElementById('checks');
+  const logEl = document.getElementById('log');
+  function check(name, ok, detail) {
+    const li = document.createElement('li');
+    li.className = ok ? 'ok' : 'bad';
+    li.textContent = name + (ok ? '' : ' -> ' + detail);
+    checksEl.appendChild(li);
+    summary();
+  }
+  function log(line) { logEl.textContent += line + '\n'; logEl.scrollTop = logEl.scrollHeight; }
+
+  // ---------- fixtures ----------
+  const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  const nets = [41200, 31200, 38800, 44100, 46000, 49500, 43800, 52800, 47200, 45100, 48300, 50600];
+  const ledgers12 = months.map((m, i) => ({ month: m, monthIndex: i, netUSD: nets[i], budgetUSD: 75000 }));
+  const sonnetV = { launches: 9, tokensSpent: 270, savingsPts: 1110, savingsUSD: 11100, pointsPerToken: 1110 / 270 };
+  const opusV = { launches: 4, tokensSpent: 400, savingsPts: 3840, savingsUSD: 38400, pointsPerToken: 3840 / 400 };
+  const victory = {
+    victory: true, seed: 48213, reason: null, reasonLine: '', points: 24310, savingsUSD: 243100, monthIndex: 11, month: 'DEC', monthsCompleted: 12,
+    forecast: 41, peakForecast: 78, wastePct: 14, bodyLength: 57, donut: [],
+    agents: { sonnet: sonnetV, opus: opusV },
+    efficiencySentence: 'Opus cost 3.3× more Tokens per launch and returned 2.3× the Savings per Token.',
+    grade: 'A', ledgers: ledgers12,
+    annual: { spendUSD: nets.reduce((a, b) => a + b, 0), savingsUSD: 243100, wastePct: 14, best: { month: 'FEB', netUSD: 31200 }, worst: { month: 'AUG', netUSD: 52800 } },
+    leaderboard: [], qualifies: true,
+  };
+  const gameOver = Object.assign({}, victory, {
+    victory: false, grade: null, annual: null, reason: 'BUDGET BREACHED', reasonLine: 'Forecast 91%. The ceiling found you.',
+    month: 'APR', monthIndex: 3, monthsCompleted: 3, savingsUSD: 61800, points: 6180, wastePct: 27, bodyLength: 31, ledgers: ledgers12.slice(0, 4),
+    agents: { sonnet: sonnetV, opus: { launches: 0, tokensSpent: 0, savingsPts: 0, savingsUSD: 0, pointsPerToken: null } },
+    efficiencySentence: 'No Opus Agents launched. Sonnet returned 4.1 pts per Token.',
+  });
+  const empty = {};
+
+  // ---------- rng ----------
+  const seed = CS.rng.seedFromURL();
+  document.getElementById('seedShown').textContent = String(seed);
+  check('rng: seedFromURL returns an integer', Number.isInteger(seed), String(seed));
+  CS.rng.seed(42); const s1 = [CS.rng.next(), CS.rng.next(), CS.rng.next()];
+  CS.rng.seed(42); const s2 = [CS.rng.next(), CS.rng.next(), CS.rng.next()];
+  check('rng: same seed → same sequence', JSON.stringify(s1) === JSON.stringify(s2));
+  CS.rng.seed(seed);
+
+  // ---------- share card ----------
+  function addCard(id, stats, caption) {
+    const c = CS.shareCard.render(stats);
+    const fig = document.getElementById(id);
+    fig.insertBefore(c, fig.firstChild);
+    fig.querySelector('figcaption').textContent = caption + ' (' + c.width + '×' + c.height + ')';
+    return c;
+  }
+  const cv = addCard('cardVictory', victory, 'victory');
+  const co = addCard('cardOver', gameOver, 'game over');
+  const cb = addCard('cardBare', empty, 'empty');
+  check('shareCard: victory canvas is 1200×630', cv.width === 1200 && cv.height === 630);
+  check('shareCard: game-over canvas is 1200×630', co.width === 1200 && co.height === 630);
+  check('shareCard: empty-stats canvas is 1200×630', cb.width === 1200 && cb.height === 630);
+
+  function rgbOf(token) {
+    const c = document.createElement('canvas'); c.width = c.height = 1;
+    const x = c.getContext('2d'); x.fillStyle = CS.util.cssVar(token); x.fillRect(0, 0, 1, 1);
+    const d = x.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2]];
+  }
+  function longestRun(canvas, rgb, y0, y1) {
+    const w = canvas.width, data = canvas.getContext('2d').getImageData(0, y0, w, y1 - y0).data;
+    const near = (a, b) => Math.abs(a - b) <= 2;
+    let best = 0;
+    for (let y = 0; y < y1 - y0; y++) {
+      let run = 0;
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (near(data[i], rgb[0]) && near(data[i + 1], rgb[1]) && near(data[i + 2], rgb[2])) { run++; if (run > best) best = run; } else run = 0;
+      }
+    }
+    return best;
+  }
+  // The efficiency panel sits at y 346..538; the longest solid run of each model color there is its bar.
+  const sonnetBar = longestRun(cv, rgbOf('--sonnet'), 346, 538);
+  const opusBar = longestRun(cv, rgbOf('--opus'), 346, 538);
+  const wantRatio = sonnetV.pointsPerToken / opusV.pointsPerToken;
+  check('shareCard: both efficiency bars drawn (' + sonnetBar + 'px / ' + opusBar + 'px)', sonnetBar > 100 && opusBar > 100);
+  check('shareCard: bars share one scale (ratio ' + (sonnetBar / opusBar).toFixed(3) + ' vs ' + wantRatio.toFixed(3) + ')', Math.abs(sonnetBar / opusBar - wantRatio) < 0.01);
+  check('shareCard: longer bar is the one with more pts per Token', opusBar > sonnetBar);
+  const noOpusBar = longestRun(co, rgbOf('--opus'), 346, 538);
+  check('shareCard(game over): no Opus bar when Opus never launched (longest Opus-colored run ' + noOpusBar + 'px, glyph-sized)', noOpusBar < 40);
+  // The card must not be a blank rectangle: the stamp color (ok green for grade A) appears, and the grid shows on the background.
+  check('shareCard: grade A stamp drawn in the --ok color', longestRun(cv, rgbOf('--ok'), 30, 200) > 20);
+
+  // ---------- layout audit: real text metrics for every fillText, in canvas space ----------
+  function auditLayout(stats) {
+    const boxes = [];
+    const orig = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y) {
+      const m = this.measureText(text), t = this.getTransform();
+      boxes.push({ text: String(text), x, y, l: m.actualBoundingBoxLeft, r: m.actualBoundingBoxRight, a: m.actualBoundingBoxAscent, d: m.actualBoundingBoxDescent, t, px: parseFloat(/(\d+(?:\.\d+)?)px/.exec(this.font)[1]) });
+      return orig.apply(this, arguments);
+    };
+    try { CS.shareCard.render(stats); } finally { CanvasRenderingContext2D.prototype.fillText = orig; }
+    const rects = boxes.map(b => {
+      const pts = [[b.x - b.l, b.y - b.a], [b.x + b.r, b.y - b.a], [b.x + b.r, b.y + b.d], [b.x - b.l, b.y + b.d]]
+        .map(p => [b.t.a * p[0] + b.t.c * p[1] + b.t.e, b.t.b * p[0] + b.t.d * p[1] + b.t.f]);
+      const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+      return { text: b.text, px: b.px, x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), y0: Math.min.apply(null, ys), y1: Math.max.apply(null, ys) };
+    });
+    const issues = [];
+    rects.forEach(r => {
+      if (r.px < 12) issues.push('font ' + r.px + 'px: ' + r.text);
+      if (r.x0 < 0 || r.y0 < 0 || r.x1 > 1200 || r.y1 > 630) issues.push('outside canvas: "' + r.text + '"');
+    });
+    for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i], b = rects[j];
+      if (a.x0 < b.x1 - 0.5 && b.x0 < a.x1 - 0.5 && a.y0 < b.y1 - 0.5 && b.y0 < a.y1 - 0.5) issues.push('overlap: "' + a.text + '" x "' + b.text + '"');
+    }
+    return { count: rects.length, issues };
+  }
+  const huge = Object.assign({}, victory, {
+    points: 1234567, bodyLength: 123456, wastePct: 100,
+    annual: { spendUSD: 12345678, savingsUSD: 98765432, wastePct: 100, best: { month: 'SEP', netUSD: 123456 }, worst: { month: 'SEP', netUSD: 12345678 } },
+    agents: { sonnet: { launches: 120, tokensSpent: 3600, savingsPts: 4, savingsUSD: 40, pointsPerToken: 0.0011 }, opus: { launches: 1, tokensSpent: 100, savingsPts: 12345, savingsUSD: 1, pointsPerToken: 123.456 } },
+    efficiencySentence: 'Opus cost 3.3\u00d7 more Tokens per launch and returned 2.3\u00d7 the Savings per Token. '.repeat(5), seed: 99999999999,
+  });
+  const longMonth = Object.assign({}, gameOver, { month: 'SEPTEMBER', reason: 'AUDIT FAILED', ledgers: [] });
+  const noSonnet = Object.assign({}, victory, { grade: 'C', agents: { sonnet: { launches: 0, tokensSpent: 0, savingsPts: 0, savingsUSD: 0, pointsPerToken: null }, opus: opusV } });
+  [['victory', victory], ['game over', gameOver], ['empty', empty], ['huge numbers', huge], ['long month + AUDIT FAILED', longMonth], ['no Sonnet launches, grade C', noSonnet]].forEach(pair => {
+    const r = auditLayout(pair[1]);
+    check('layout audit [' + pair[0] + ']: ' + r.count + ' text runs, all >= 12 px, inside the canvas, none overlapping', r.issues.length === 0, r.issues.slice(0, 4).join('; '));
+  });
+
+  // ---------- download (real DOM path, captured so no file is actually saved during the automated check) ----------
+  const seen = [];
+  const grab = e => { const a = e.target; if (a && a.tagName === 'A' && a.hasAttribute('download')) { seen.push({ href: a.href, name: a.getAttribute('download'), attached: document.body.contains(a) }); e.preventDefault(); } };
+  const realCreate = URL.createObjectURL.bind(URL), realRevoke = URL.revokeObjectURL.bind(URL);
+  const made = [], revoked = [];
+  URL.createObjectURL = b => { const u = realCreate(b); made.push({ u, type: b.type, size: b.size }); return u; };
+  URL.revokeObjectURL = u => { revoked.push(u); return realRevoke(u); };
+  document.addEventListener('click', grab, true);
+  CS.shareCard.download(cv, 'cost-snake-report-' + victory.seed + '.png');
+  setTimeout(function () {
+    document.removeEventListener('click', grab, true);
+    check('download: object URL created from a PNG blob (' + (made[0] ? made[0].size : 0) + ' bytes)', made.length === 1 && made[0].type === 'image/png' && made[0].size > 5000, JSON.stringify(made));
+    check('download: <a download="cost-snake-report-48213.png"> clicked with a blob: href', seen.length === 1 && seen[0].name === 'cost-snake-report-48213.png' && /^blob:/.test(seen[0].href) && seen[0].attached, JSON.stringify(seen));
+    check('download: temporary <a> removed after the click', !document.querySelector('a[download]'));
+    setTimeout(function () {
+      check('download: object URL revoked afterwards', revoked.length === 1 && revoked[0] === made[0].u, JSON.stringify(revoked));
+      URL.createObjectURL = realCreate; URL.revokeObjectURL = realRevoke;   // unpatch only after the delayed revoke has landed
+    }, 4300);
+  }, 400);
+
+  // ---------- input (real KeyboardEvents on real elements) ----------
+  const actions = [];
+  CS.input.init();
+  CS.input.onAction((a, e) => { actions.push(a); log('action ' + a + '   (key ' + JSON.stringify(e.key) + ')'); });
+  function press(key, init, target) {
+    const ev = new KeyboardEvent('keydown', Object.assign({ key, bubbles: true, cancelable: true }, init));
+    (target || document.body).dispatchEvent(ev);
+    return ev;
+  }
+  const taken = () => actions.splice(0);
+  CS.input.clear(); taken();
+  check('input: ArrowUp is preventDefault-ed (no page scroll)', press('ArrowUp').defaultPrevented === true);
+  press('ArrowLeft'); press('ArrowDown');
+  check('input: 2-deep queue pops up then left, drops the 3rd', CS.input.popDirection('right') === 'up' && CS.input.popDirection('up') === 'left' && CS.input.popDirection('left') === null);
+  press('ArrowLeft');
+  check('input: reversal rejected', CS.input.popDirection('right') === null);
+  press('ArrowUp'); press('ArrowUp'); press('ArrowLeft');
+  check('input: duplicates collapse, then takeLatest picks the latest valid', CS.input.takeLatest('right') === 'up' && CS.input.popDirection('up') === null);
+  CS.input.clear(); taken();
+  press('p'); press('P'); press('Escape'); press('1'); press('2', { repeat: true }); press('s'); press('d');
+  check('input: p P Esc 1 s d → pause pause back sonnet settings download (2 with repeat ignored)', taken().join() === 'pause,pause,back,sonnet,settings,download');
+  check('input: S and D also queued their directions', CS.input.popDirection('right') === 'down' && CS.input.popDirection('down') === 'right');
+  CS.input.clear(); taken();
+  const probe = document.getElementById('probeInput');
+  const evIn = press('p', {}, probe); press('ArrowUp', {}, probe);
+  check('input: ignored while typing in an <input> (no action, no queue, not prevented)', taken().length === 0 && CS.input.popDirection('right') === null && evIn.defaultPrevented === false);
+  const btn = document.getElementById('btnClear');
+  const evBtn = press('Enter', {}, btn);
+  check('input: Enter on a <button> left to the native click', taken().length === 0 && evBtn.defaultPrevented === false);
+  const evCtrl = press('p', { ctrlKey: true });
+  check('input: Ctrl+P keeps the browser shortcut', taken().length === 0 && evCtrl.defaultPrevented === false);
+  check('input: Space is preventDefault-ed on the page body', press(' ').defaultPrevented === true && taken().length === 0);
+  CS.input.clear(); taken();
+
+  document.getElementById('btnDownload').addEventListener('click', () => { CS.shareCard.download(cv, 'cost-snake-report-' + victory.seed + '.png'); log('download requested'); });
+  document.getElementById('btnPop').addEventListener('click', () => log('popDirection(right) → ' + CS.input.popDirection('right')));
+  document.getElementById('btnLatest').addEventListener('click', () => log('takeLatest(right) → ' + CS.input.takeLatest('right')));
+  btn.addEventListener('click', () => { CS.input.clear(); log('clear()'); });
+
+  // ---------- debug (CS.main stub only logs; the real one lives in 18-main.js) ----------
+  CS.state.current = CS.state.create(seed);
+  CS.state.current.screen = 'PLAY';
+  const dbgCalls = [];
+  CS.main = { debug: {} };
+  ['nextMonth', 'prevMonth', 'startBoss', 'addTokens', 'addForecast', 'spawn', 'kill'].forEach(n => {
+    CS.main.debug[n] = function () { const a = Array.prototype.slice.call(arguments); dbgCalls.push(n + '(' + a.map(x => JSON.stringify(x)).join(',') + ')'); log('CS.main.debug.' + n + '(' + a.map(x => JSON.stringify(x)).join(', ') + ')'); };
+  });
+  CS.debug.init(CS.state.current);
+  const overlay = document.getElementById('cs-debug');
+  if (new URLSearchParams(location.search).get('debug') === '1') {
+    check('debug: overlay exists with ?debug=1', !!overlay);
+    if (overlay) {
+      const cs = getComputedStyle(overlay);
+      check('debug: fixed, pointer-events none, z-index above the HUD (2), mono font', cs.position === 'fixed' && cs.pointerEvents === 'none' && +cs.zIndex > 2 && /Cascadia|Consolas|monospace|Menlo|Mono/.test(cs.fontFamily), cs.position + ' ' + cs.pointerEvents + ' ' + cs.zIndex + ' ' + cs.fontFamily);
+      const r = overlay.getBoundingClientRect();
+      check('debug: overlay sits at the top-left', r.left <= 8 && r.top <= 8);
+      check('debug: overlay text has fps / tick / forecast / ceiling / items / seed', /tick 150 ms/.test(overlay.textContent) && /forecast 20\.0%/.test(overlay.textContent) && /items 0/.test(overlay.textContent) && new RegExp('seed ' + seed).test(overlay.textContent), overlay.textContent);
+      press(']'); press('['); press('B'); press('T'); press('f'); press('F', { shiftKey: true }); press('g'); press('k');
+      press('t', {}, probe);
+      check('debug: hotkeys call CS.main.debug.* with the right arguments', dbgCalls.join(' ') === 'nextMonth() prevMonth() startBoss() addTokens(100) addForecast(10) addForecast(-10) spawn("gpu_cluster") kill()', dbgCalls.join(' '));
+      requestAnimationFrame(function () { requestAnimationFrame(function () {
+        CS.state.current = CS.state.create(777);
+        setTimeout(function () {
+          check('debug: overlay follows a replaced CS.state.current and shows a measured fps',
+            /seed 777/.test(overlay.textContent) && /fps \d+/.test(overlay.textContent), overlay.textContent);
+          CS.state.current = CS.state.create(seed); CS.state.current.screen = 'PLAY';
+        }, 700);
+      }); });
+    }
+  } else {
+    check('debug: without ?debug=1, init() is a no-op (no overlay in the DOM)', !overlay);
+    press(']'); press('k');
+    check('debug: without ?debug=1, hotkeys do nothing', dbgCalls.length === 0, dbgCalls.join(' '));
+  }
+
+  // ---------- summary ----------
+  function summary() {
+    const s = document.getElementById('summary');
+    const bad = checksEl.querySelectorAll('li.bad').length, good = checksEl.querySelectorAll('li.ok').length;
+    s.textContent = (bad ? 'FAIL' : 'PASS') + ': ' + good + ' passed, ' + bad + ' failed';
+    s.className = bad ? 'fail' : 'pass';
+    document.title = 'S5 harness ' + (bad ? 'FAIL' : 'PASS') + ' ' + good + '/' + (good + bad);
+    window.__S5 = { passed: good, failed: bad, failures: Array.from(checksEl.querySelectorAll('li.bad')).map(li => li.textContent) };
+  }
+  summary();
+})();
+</script>
+</body>
+</html>
