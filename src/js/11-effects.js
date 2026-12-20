@@ -137,6 +137,15 @@
     slot.color = resolveColor(color);
   }
 
+  /* ---------------- outlines on freed tiles (visual only: never touches the collision grid) ---------------- */
+  const OUT_MAX = 8, OUT_MS = 600;
+  const outs = [];
+  for (let i = 0; i < OUT_MAX; i++) outs.push({ on: false, col: 0, row: 0, color: '', age: 0 });
+  function outline(col, row, color) {
+    const o = outs.find(x => !x.on) || outs[0];
+    o.on = true; o.age = 0; o.col = Number(col); o.row = Number(row); o.color = resolveColor(color);
+  }
+
   /* ---------------- update ---------------- */
   function update(dtMs) {
     let dt = Number(dtMs);
@@ -173,6 +182,7 @@
 
     for (let i = 0; i < FLASH_MAX; i++) { const f = flashes[i]; if (f.on) { f.age += dt; if (f.age >= f.dur) f.on = false; } }
     for (let i = 0; i < TEXT_MAX; i++) { const t = texts[i]; if (t.on) { t.age += dt; if (t.age >= TEXT_MS) t.on = false; } }
+    for (let i = 0; i < OUT_MAX; i++) { const o = outs[i]; if (o.on) { o.age += dt; if (o.age >= OUT_MS) o.on = false; } }
   }
 
   // Counted after burst() too, so draw() before the first update() still shows the particles.
@@ -263,6 +273,14 @@
     const x0 = o.x, y0 = o.y, sz = o.size;
     if (alive > 0) drawParticles(ctx, x0, y0, sz);
     drawTexts(ctx, x0, y0, sz);
+    for (let i = 0; i < OUT_MAX; i++) {
+      const o = outs[i];
+      if (!o.on) continue;
+      const p = clamp(o.age / OUT_MS, 0, 1), pad = 1.5 - 3 * p;     // the outline eases outward as it fades
+      ctx.globalAlpha = 1 - p; ctx.strokeStyle = o.color; ctx.lineWidth = 2;
+      ctx.strokeRect(x0 + o.col * sz + pad, y0 + o.row * sz + pad, sz - 2 * pad, sz - 2 * pad);
+    }
+    ctx.globalAlpha = 1;
     if (!skipFlashes) drawFlashes(ctx);
   }
 
@@ -272,6 +290,7 @@
     shakeLeft = 0; shakeOut.x = 0; shakeOut.y = 0; hitLeft = 0;
     for (let i = 0; i < FLASH_MAX; i++) flashes[i].on = false;
     for (let i = 0; i < TEXT_MAX; i++) texts[i].on = false;
+    for (let i = 0; i < OUT_MAX; i++) outs[i].on = false;
   }
 
   // burst() raises the live count immediately so the first draw() sees the new particles.
@@ -284,6 +303,7 @@
     isHitStopped,
     flash,
     text,
+    outline,
     update,
     draw,
     drawFlashes,

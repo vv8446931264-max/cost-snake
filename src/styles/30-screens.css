@@ -486,3 +486,10 @@ html, body { overscroll-behavior: none; }
 @media (max-width: 1100px), (max-height: 640px) { .hero-receipt { display: none; } }
 @media (prefers-reduced-motion: reduce) { .title .ch, .scr-start .title::after, .start-hero > *, .hero-receipt, .hr-lines li { animation: none !important; } }
 .scr.rm .title .ch, .scr.rm .title::after, .scr.rm .start-hero > *, .scr.rm .hero-receipt, .scr.rm .hr-lines li { animation: none !important; }
+
+/* ---- first-turn cue: sits in the hatched strip above the ceiling, never in the lane ---- */
+#start-cue { position: absolute; left: 50%; top: 3%; transform: translateX(-50%); z-index: 3; padding: 6px 16px; border-radius: 999px;
+  background: rgba(8, 9, 24, .82); border: 1px solid var(--hair); color: var(--text-1); font: 700 14px var(--font-ui); white-space: nowrap;
+  pointer-events: none; animation: cue-pulse 1.4s ease-in-out infinite; }
+@keyframes cue-pulse { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { #start-cue { animation: none; } }

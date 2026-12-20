@@ -271,6 +271,7 @@
     saveInitials();
     if (CS.effects.reset) CS.effects.reset();
     CS.state.current = s;
+    s.waiting = true;                    // the clock starts on the player's first direction (see frame)
     lastRunStats = null;
     if (CS.input) CS.input.clear();
     setScreen('PLAY');
@@ -312,6 +313,16 @@
   }
 
   // Retrieval practice: one question per invoice, preferring lessons met earlier and asked least (spaced repetition).
+  // Options are shuffled each time a question is shown, so the right answer is not always the same slot. Own seeded
+  // stream (run seed + counter): drawing from CS.rng would shift the spawn sequence of a seeded or daily run.
+  let shuffleN = 0, quizView = null, checkView = null;
+  function shuffled(q) {
+    let a = (S().seed + ++shuffleN * 0x9e3779b9) >>> 0;
+    const rnd = () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const order = q.options.map((_, i) => i);
+    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    return { options: order.map(i => q.options[i]), answer: order.indexOf(q.answer), no: q.no ? order.map(i => q.no[i]) : null };
+  }
   let quizNow = null, askedRun = new Set();
   function pickQuiz(s) {
     // Due reviews from earlier runs come first (lowest box first), then the usual pick.
@@ -321,7 +332,8 @@
       due.sort((a, b) => r[CS.content.quiz.indexOf(a)].b - r[CS.content.quiz.indexOf(b)].b);
       quizNow = due[0];
       askedRun.add(quizNow);
-      return { q: quizNow.q, options: quizNow.options, review: true };
+      quizView = shuffled(quizNow);
+      return { q: quizNow.q, options: quizView.options, review: true };
     }
     const bank = CS.content.quiz.filter(q => CS.content.inTrack(q.lesson, s.settings.track));
     const seen = bank.filter(q => s.learned[q.lesson]);
@@ -332,7 +344,8 @@
     const tied = pool.filter(q => (s.quizAsked[q.lesson] || 0) === minAsked);
     quizNow = tied[Math.floor(Math.random() * tied.length)];
     askedRun.add(quizNow);
-    return { q: quizNow.q, options: quizNow.options };
+    quizView = shuffled(quizNow);
+    return { q: quizNow.q, options: quizView.options };
   }
 
   function answerQuiz(choice) {
@@ -340,13 +353,13 @@
     if (s.screen !== 'INVOICE' || !quizNow) return;
     const q = quizNow;
     quizNow = null;
-    const right = choice === q.answer;
+    const v = quizView, right = choice === v.answer;
     remember(q, right);
     s.quizAsked[q.lesson] = (s.quizAsked[q.lesson] || 0) + 1;
     s.quizTotal++;
     if (right) { s.quizRight++; CS.rules.addPoints(s, 20); s.streak += 2; CS.audio.play('collect', { pitch: 1.6 }); }
     else CS.audio.play('denied');
-    CS.screens.quizResult({ right, choice, answer: q.answer, why: q.why, no: !right && q.no ? q.no[choice] : null, bonus: right ? '+$200 and +2 streak' : '' });
+    CS.screens.quizResult({ right, choice, answer: v.answer, why: q.why, no: !right && v.no ? v.no[choice] : null, bonus: right ? '+$200 and +2 streak' : '' });
   }
 
   function continueFromInvoice() {
@@ -415,13 +428,14 @@
   }
   function showCheck() {
     const q = CS.content.checkSet[check.i];
-    CS.screens.show('check', { phase: check.phase, i: check.i, n: CS.content.checkSet.length, q: q.q, options: q.options });
+    checkView = shuffled(q);
+    CS.screens.show('check', { phase: check.phase, i: check.i, n: CS.content.checkSet.length, q: q.q, options: checkView.options });
   }
   function answerCheck(choice) {
     if (!check) return;
     const q = CS.content.checkSet[check.i];
-    check[check.phase].push(choice === q.answer);
-    remember(q, choice === q.answer);
+    check[check.phase].push(choice === checkView.answer);
+    remember(q, choice === checkView.answer);
     check.i++;
     CS.screens.hide('check');
     if (check.i < CS.content.checkSet.length) return showCheck();
@@ -613,7 +627,11 @@
     on('item:collect', ({ item, points }) => {
       const d = C.items[item.kind];
       const svcColor = CS.util.svc(item.service).color;
-      if (d.body.deleteWaste) { CS.audio.play('cleanup'); CS.effects.burst(item.col, item.row, color('--ok'), P.cleanup); }
+      if (d.body.deleteWaste) {
+        if (freed) freed = false; else CS.audio.play('cleanup');
+        CS.effects.burst(item.col, item.row, color('--ok'), P.cleanup);
+        CS.effects.text(item.col, item.row - 1, '+' + CS.util.fmtUSD(points * C.economy.usdPerPoint), color('--ok'));
+      }
       else if (item.kind === 'vpc_endpoint') { CS.audio.play('bossHit'); CS.effects.burst(item.col, item.row, svcColor, P.collect); }
       else { CS.audio.play('collect', { pitch: 1 + points / 1000 }); CS.effects.burst(item.col, item.row, svcColor, P.collect); }
       buzz(12);
@@ -645,7 +663,14 @@
       CS.effects.burst(item.col, item.row, color('--danger'), 6);
       if (announce) CS.toast.show('Charges ate your savings', { kind: 'danger', glyph: '·' });
     });
-    on('snake:trim', ({ cells }) => { for (const c of cells) CS.effects.burst(c.col, c.row, color('--text-3'), 4); });
+    let freed = false;       // set when tail tiles were really removed, so the rising chime replaces the plain cleanup sound
+    on('snake:trim', ({ cells }) => {
+      for (const c of cells) {
+        CS.effects.burst(c.col, c.row, color('--text-3'), 4);
+        if (!CS.util.reducedMotion()) CS.effects.outline(c.col, c.row, color('--ok'));
+      }
+      freed = true; CS.audio.play('freed');
+    });
     on('anomaly', () => CS.hud.banner('Cost anomaly detected', C.items.gpu_cluster.anomalyBannerMs));
 
     const headCell = () => S().snake.segments[0];
@@ -782,10 +807,20 @@
     return C.fx.hitStopDeath + Math.min(C.fx.deathDesatMaxMs, C.fx.deathDesatPerSegMs * s.snake.segments.length);
   }
 
+  // One cue, in the hatched strip above the ceiling (outside the snake's lane), until the first direction.
+  let cueOn = false;
+  function startCue(on) {
+    let el = $('start-cue');
+    if (!el) { el = document.createElement('div'); el.id = 'start-cue'; el.setAttribute('role', 'status'); $('frame').append(el); }
+    el.textContent = touchUI ? 'Swipe or tap to start' : 'Press a direction to start';
+    el.hidden = !on;
+  }
   function frame(now) {
     const dt = Math.min(now - last, 250);
     last = now;
     const s = S();
+    const wantCue = s.screen === 'PLAY' && !!s.waiting && !s.death;
+    if (wantCue !== cueOn) { cueOn = wantCue; startCue(wantCue); }
     if (s.screen === 'PLAY') {
       if (s.death) {
         s.death.elapsedMs += dt;
@@ -797,6 +832,8 @@
           s.banner = null;
           CS.input.clear();            // input is ignored during banners
         }
+      } else if (s.waiting) {
+        if (CS.input.last()) { s.waiting = false; s.time.acc = tickMs(s); }   // first direction: start, and step at once
       } else if (!CS.effects.isHitStopped()) {
         let sdt = dt;
         if (s.slowMoMs > 0) { sdt = dt * (0.6 + 0.4 * (1 - s.slowMoMs / SLOWMO_MS)); s.slowMoMs = Math.max(0, s.slowMoMs - dt); }

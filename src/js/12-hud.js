@@ -257,7 +257,7 @@
     setSavings(state.points * C.economy.usdPerPoint);
 
     // Month chip
-    const mc = C.months[state.month.index] || C.months[0];
+    const mc = CS.rules.monthDef(state, state.month.index) || C.months[0];   // mode-aware: Quick Play targets and boss month
     put('mName', R.mName, mc.name);
     const adv = mc.pointsToAdvance;
     let filled, ptsText;

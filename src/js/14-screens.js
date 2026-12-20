@@ -1795,7 +1795,7 @@
         input.setSelectionRange(input.value.length - 1, input.value.length);
       }
     });
-    input.focus({ preventScroll: true });
+    // no focus() here: Play again keeps initial focus; the field is one click or Tab away
   }
 
   function statTile(label, value) {
@@ -1840,7 +1840,7 @@
       add(tip, h('p', null, 'Next run: ' + d.deathTip.game));
       if (d.deathTip.trap) add(tip, h('p', null, 'Hit by ' + d.deathTip.trap + ' ' + d.deathTip.times + '×. In real life: ' + (d.deathTip.real || '')));
     }
-    add(card, banner, h('p', 'reason', d.reasonLine || ''), tip, tiles, cols, cols2, actions, footerSeed(d.seed));
+    add(card, banner, h('p', 'reason', d.reasonLine || ''), actions, tip, tiles, cols, cols2, footerSeed(d.seed));   // Play again sits right under the cause of death
     body.append(card);
     footerQr(body);
   };

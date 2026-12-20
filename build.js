@@ -11,7 +11,7 @@ const INDENT = /^[ \t]+/gm;   // leading indentation never changes how JS or CSS
 const css = bundle('src/styles', '.css').replace(BLOCK, '').replace(INDENT, ''), js = bundle('src/js', '.js').replace(LINE, '').replace(BLOCK, '').replace(INDENT, '');
 if (js.includes('</script>')) throw new Error('literal </script> found in JS; use <\\/script>');
 // "Scan to play": the QR is encoded here at build time; only its modules ship, packed 1 bit each as base64 (~200 bytes; no QR library in the bundle).
-const PUBLIC_URL = 'https://vv8446931264-max.github.io/cost-snake/';   // GitHub Pages (serves /docs); the AWS Amplify copy is a mirror
+const PUBLIC_URL = 'https://main.d3gos73hkkd4xi.amplifyapp.com/';   // the link presented; the GitHub Pages copy is a mirror
 const qr = require('./tools/qr.js'), code = qr.encode(PUBLIC_URL);
 const qrBits = Buffer.from(code.modules.flat().reduce((a, d, i) => { a[i >> 3] |= (d ? 1 : 0) << (7 - (i & 7)); return a; },
   new Uint8Array(Math.ceil(code.size ** 2 / 8)))).toString('base64');

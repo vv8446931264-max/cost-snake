@@ -328,6 +328,9 @@
 
   RECIPES.opusActivate = { build(v, t) { opusArpeggio(v, t, 1); } };
 
+  // Waste freed from the tail: three rising notes (C5 E5 G5).
+  RECIPES.freed = { build(v, t) { [523.25, 659.25, 783.99].forEach((f, i) => tone(v, { type: 'sine', f, t: t + i * 0.07, a: 0.003, d: 0.09, peak: 0.24 })); } };
+
   // Film sounds for the lesson trailers: air whoosh, rising swell, sub impact, soft UI tick.
   RECIPES.whoosh = {
     build(v, t) {
