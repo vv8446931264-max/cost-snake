@@ -293,6 +293,22 @@
     if (!skipFlashes) drawFlashes(ctx);
   }
 
+  // A DOM token flies from a board cell to a HUD element (Web Animations): it lifts 30% of a cell and tips by `tip`
+  // degrees, then curves to the target, within --dur-4. Reduced motion: a --dur-2 fade at the destination. done() on landing.
+  const at = {};
+  function fly(col, row, node, to, delay, tip, done) {
+    const cv = document.getElementById('game'), rm = U.reducedMotion();
+    node.className += ' fly';
+    document.body.append(node);
+    const r = cv.getBoundingClientRect(), o = CS.renderBoard.cellToPx(col, row, at), t = to.getBoundingClientRect(), w = node.offsetWidth / 2;
+    const x0 = r.left + o.x + o.size / 2 - w, y0 = r.top + o.y, x1 = t.left + t.width / 2 - w, y1 = t.top;
+    const T = (x, y, a, s, op) => ({ transform: 'translate(' + x + 'px,' + y + 'px) rotate(' + a + 'deg) scale(' + s + ')', opacity: op });
+    const kf = rm ? [T(x1, y1, 0, 1, 0), T(x1, y1, 0, 1, 1), T(x1, y1, 0, 1, 0)]
+      : [T(x0, y0, 0, 1, 1), T(x0, y0 - 0.3 * o.size, tip, 1, 1), T((x0 + x1) / 2, Math.min(y0, y1) - 40, tip * 2, 0.8, 1), T(x1, y1, tip * 3, 0.6, 0.5)];
+    node.animate(kf, { duration: rm ? FXC.durMs.d2 : FXC.durMs.d4, delay, easing: 'ease-in-out', fill: 'backwards' })
+      .onfinish = () => { node.remove(); if (done) done(); };
+  }
+
   // Clears every running effect (new run, tests).
   function reset() {
     pLife.fill(0); alive = 0; cursor = 0;
@@ -319,5 +335,6 @@
     getShakeOffset,
     reset,
     spring,
+    fly,
   };
 })();

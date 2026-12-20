@@ -635,10 +635,17 @@
       if (d.body.deleteWaste) {
         if (freed) freed = false; else CS.audio.play('cleanup');
         CS.effects.burst(item.col, item.row, color('--ok'), P.cleanup);
-        CS.effects.text(item.col, item.row - 1, '+' + CS.util.fmtUSD(points * C.economy.usdPerPoint), color('--ok'));
       }
       else if (item.kind === 'vpc_endpoint') { CS.audio.play('bossHit'); CS.effects.burst(item.col, item.row, svcColor, P.collect); }
-      else { CS.audio.play('collect', { pitch: 1 + points / 1000 }); CS.effects.burst(item.col, item.row, svcColor, P.collect); }
+      else { CS.audio.play('saveEat'); CS.effects.burst(item.col, item.row, color('--ok'), P.collect); }
+      // Motion table: the chip squashes into the head; the signed amount rises from the bite and flies to the counter.
+      CS.renderBoard.ghost(item);
+      const usd = points * C.economy.usdPerPoint, amt = document.createElement('b');
+      if (usd > 0) {
+        amt.className = 'fly-amt'; amt.textContent = '+' + CS.util.fmtUSD(usd);
+        CS.hud.hold(C.fx.durMs.d4);
+        CS.effects.fly(item.col, item.row, amt, CS.hud.el('savings'), 0, 0);
+      }
       buzz(12);
       const ms = S().mission;
       if (ms && !ms.done && ms.kinds.indexOf(item.kind) !== -1 && ++ms.got >= ms.need) {

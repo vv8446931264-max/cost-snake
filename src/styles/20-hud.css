@@ -148,3 +148,5 @@
   .g-lesson, .g-forecast .f-meter { display: none; }
   .hud-group { padding: 0 6px; }
 }
+.fly { position: fixed; left: 0; top: 0; z-index: var(--z-overlay); pointer-events: none; }
+.fly-amt { font: 700 var(--fs-16)/1 var(--font-mono); color: var(--ok); text-shadow: 1px 1px 0 var(--bg-0); white-space: nowrap; }

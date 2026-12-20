@@ -32,7 +32,7 @@
   let rmKey = null;                   // motion setting the 'rm' class was computed for
   let rmListenerAttached = false;
   const timers = { pulse: { 1: 0, 2: 0 }, shake: { 1: 0, 2: 0 }, banner: 0 };
-  const money = { shown: 0, from: 0, to: 0, t0: 0, raf: 0, ready: false };
+  const money = { shown: 0, from: 0, to: 0, t0: 0, raf: 0, ready: false, hold: 0 };
 
   function put(key, node, text) {
     if (last[key] !== text) { last[key] = text; node.textContent = text; }
@@ -188,6 +188,7 @@
     if (k < 1) money.raf = requestAnimationFrame(moneyStep);
   }
   function setSavings(usd) {
+    if (performance.now() < money.hold) return;            // an amount is still flying to the counter
     if (money.ready && usd === money.to) return;
     money.to = usd;
     if (!money.ready || last.rm || !window.requestAnimationFrame) {
@@ -347,5 +348,7 @@
     timers.banner = setTimeout(() => R.banner.classList.remove('show'), ms > 0 ? ms : 3000);
   }
 
-  CS.hud = { init, update, banner };
+  // Motion table: the savings counter waits for a flying amount to land, then counts up (fx.countUpMs).
+  function hold(ms) { money.hold = performance.now() + ms; }
+  CS.hud = { init, update, banner, hold, el: k => R && R[k] };
 })();

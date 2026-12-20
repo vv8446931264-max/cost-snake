@@ -382,7 +382,7 @@
     const shape = itemShapeOf(def);
     const sp = makeSprite(-4, -4, cell + itemH + 8, cell + itemH + 8), g = sp.g;
     const okRGB = parseColor(T.ok);
-    const faceRGB = shape === 'star' ? parseColor(T.opus) : shape === 'block' || shape === 'big' ? T.dangerRGB : okRGB;
+    const faceRGB = shape === 'star' ? parseColor(T.opus) : shape === 'block' || shape === 'big' || def.back ? T.dangerRGB : okRGB;
     const sideRGB = shape === 'block' || shape === 'big' ? darken(T.dangerRGB, DEPTH.wasteSideDark) : darken(faceRGB, DEPTH.sideDark);
     g.fillStyle = css(sideRGB);                  // side faces: the footprint stacked 1..h px down and right
     const hh = shape === 'big' ? Math.round(itemH * 1.5) : itemH;   // the cluster stands taller
@@ -885,6 +885,34 @@
 
 
 
+  /* ---------------- ghosts: a collected item squashing into the head, a decoy flipping to its red back ---------------- */
+  const BACK = { decoy: true, back: true, glyph: '\u2715' }, BACKI = { kind: '_back' };
+  const ghosts = [];
+  for (let i = 0; i < 6; i++) ghosts.push({ on: false, kind: '', service: null, convertedBy: null, col: 0, row: 0, t0: 0, flip: false });
+  function ghost(item, flip) {
+    let g = ghosts[0];
+    for (let i = 0; i < ghosts.length; i++) if (!ghosts[i].on) { g = ghosts[i]; break; }
+    g.on = true; g.kind = item.kind; g.service = item.service; g.convertedBy = item.convertedBy;
+    g.col = item.col; g.row = item.row; g.t0 = performance.now(); g.flip = !!flip;
+  }
+  function drawGhosts(now) {
+    const ctx = gctx, D = FXC.durMs;
+    for (let i = 0; i < ghosts.length; i++) {
+      const g = ghosts[i];
+      if (!g.on) continue;
+      const k = (now - g.t0) / (g.flip ? D.d3 : D.d1);
+      if (k >= 1 || k < 0) { g.on = false; continue; }
+      const px = boardX + g.col * cell, py = g.row * cell, cx = px + cell / 2, cy = py + cell / 2;
+      ctx.save();
+      ctx.translate(cx, cy);
+      if (g.flip) ctx.scale(Math.max(0.05, Math.abs(Math.cos(k * Math.PI))), 1);   // edge-on at the half: front, then back
+      else { ctx.globalAlpha = 1 - k; ctx.scale(1 + 0.3 * k, 1 - 0.7 * k); }       // squash into the head
+      ctx.translate(-cx, -cy);
+      blit(ctx, g.flip && k > 0.5 ? itemSprite(BACKI, BACK) : itemSprite(g, CONFIG.items[g.kind]), px, py);
+      ctx.restore();
+    }
+  }
+
   /* ---------------- Nat Gateway Beast ---------------- */
   function drawBoss(state, alpha, now) {
     const b = state.boss;
@@ -1170,6 +1198,7 @@
     if (itemAnim.size > items.length + 16) { for (const [id, a] of itemAnim) if (a.seen !== frameNo) itemAnim.delete(id); }
 
     drawSnake(state, alpha);
+    drawGhosts(now);
     if (fx && fx.draw) fx.draw(ctx, true);
     drawCeilingLine(state, now);
     ctx.restore();
@@ -1209,5 +1238,5 @@
     }
   }
 
-  CS.renderBoard = { init, resize, drawChart, drawFrame, cellToPx };
+  CS.renderBoard = { init, resize, drawChart, drawFrame, cellToPx, ghost };
 })();
